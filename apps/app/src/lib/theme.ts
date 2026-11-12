@@ -1,0 +1,128 @@
+import { StyleSheet } from 'react-native';
+
+/**
+ * THE one place for colours, sizes and shared styles.
+ * Every size is written in rem (1rem = REM px) and converted by rem().
+ * To scale the whole app, change REM. React Native has no CSS units, so rem()/em() give px numbers.
+ */
+export const REM = 16;
+/** rem -> px */
+export const rem = (n: number) => n * REM;
+/** em -> px, relative to a font size given in rem (e.g. em(0.5, font.md)) */
+export const em = (n: number, fontRem: number) => n * rem(fontRem);
+
+export const colors = {
+  bg: '#F3F5F0',
+  card: '#FFFFFF',
+  text: '#1B2A22',
+  muted: '#667269',
+  primary: '#1F6B4F',
+  primaryDark: '#154A37',
+  accent: '#C98A0B',
+  danger: '#B3261E',
+  warn: '#B26A00',
+  ok: '#1E7B4B',
+  info: '#255A8F',
+  border: '#DCE2D8',
+  chip: '#E6EDE7',
+  rowAlt: '#F8FAF6',
+  white: '#FFFFFF',
+  placeholder: '#9AA59D',
+  sidebarMuted: '#B9D3C7',
+  sidebarActive: '#FFFFFF22',
+};
+
+/** Font sizes (rem) */
+export const font = { xs: 0.75, sm: 0.8125, md: 0.9375, lg: 1.375, xl: 1.625 };
+/** Spacing (rem) */
+export const space = { xs: 0.25, sm: 0.5, md: 0.75, lg: 1, xl: 1.5, page: 6 };
+/** Corner radii (rem) */
+export const radius = { sm: 0.5, md: 0.625, pill: 1.25 };
+/** Fixed component sizes (rem) */
+export const size = {
+  control: 2.5, input: 2.625, sidebar: 14.5, contentMax: 73.75,
+  statMin: 8.75, statBasis: 9.375, fieldBasis: 13.75, tabIndicator: 0.1875,
+};
+/** Layout switches to sidebar at this width (px) */
+export const BREAKPOINT = rem(48);
+
+/** Shared styles. Components pick from here instead of defining sizes inline. */
+export const styles = StyleSheet.create({
+  // generic
+  row: { flexDirection: 'row' },
+  fill: { flex: 1 },
+  // text
+  text: { color: colors.text, fontSize: rem(font.md) },
+  // card
+  card: {
+    backgroundColor: colors.card, borderRadius: rem(radius.md), padding: rem(space.lg),
+    borderWidth: 1, borderColor: colors.border, gap: rem(0.125),
+  },
+  cardFlush: { padding: 0, overflow: 'hidden' },
+  // screen
+  screenScroll: { flex: 1 },
+  screenContent: { padding: rem(space.lg), paddingBottom: rem(space.page), alignItems: 'center' },
+  screenContentWide: { padding: rem(space.xl) },
+  screenInner: { width: '100%', maxWidth: rem(size.contentMax), gap: rem(space.lg) },
+  screenHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: rem(space.sm) },
+  screenTitleBox: { flexShrink: 1 },
+  screenActions: { flexDirection: 'row', gap: rem(space.sm), flexWrap: 'wrap' },
+  // button
+  btn: {
+    borderRadius: rem(radius.sm), alignItems: 'center', justifyContent: 'center', minHeight: rem(size.control),
+    paddingVertical: rem(0.6875), paddingHorizontal: rem(1.125),
+  },
+  btnSmall: { paddingVertical: rem(0.4375), paddingHorizontal: rem(space.md) },
+  btnGhost: { borderWidth: 1, borderColor: colors.primary },
+  btnLabel: { fontWeight: '600', fontSize: rem(font.md) },
+  btnLabelSmall: { fontSize: rem(font.sm) },
+  // badge
+  badge: { borderRadius: rem(radius.pill), paddingHorizontal: rem(0.625), paddingVertical: rem(0.1875), alignSelf: 'flex-start' },
+  badgeLabel: { fontSize: rem(font.xs), fontWeight: '700' },
+  // banner
+  banner: { borderRadius: rem(radius.md), padding: rem(space.md), gap: rem(space.sm) },
+  bannerLabel: { fontWeight: '600' },
+  // stat
+  stat: { flexGrow: 1, flexBasis: rem(size.statBasis), minWidth: rem(size.statMin) },
+  // chips
+  chips: { gap: rem(space.sm) },
+  chip: { backgroundColor: colors.chip, paddingHorizontal: rem(0.875), paddingVertical: rem(space.sm), borderRadius: rem(radius.pill) },
+  chipActive: { backgroundColor: colors.primary },
+  chipLabel: { fontWeight: '600' },
+  // table / list
+  tr: { flexDirection: 'row', alignItems: 'center', paddingVertical: rem(0.6875), paddingHorizontal: rem(space.lg), gap: rem(space.md) },
+  trHead: { backgroundColor: colors.primary },
+  cellStart: { alignItems: 'flex-start' },
+  cellEnd: { alignItems: 'flex-end' },
+  cardList: { gap: rem(space.sm) },
+  cardTitle: { marginBottom: rem(space.xs) },
+  cardLine: { flexDirection: 'row', justifyContent: 'space-between', gap: rem(space.md), paddingVertical: rem(0.125) },
+  cardValue: { flexShrink: 1, alignItems: 'flex-end' },
+  loader: { margin: rem(space.xl) },
+  // key / value
+  kv: {
+    flexDirection: 'row', justifyContent: 'space-between', gap: rem(space.md), paddingVertical: rem(0.3125),
+    borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+  },
+  // input
+  field: { gap: rem(space.xs), flexGrow: 1, flexBasis: rem(size.fieldBasis) },
+  input: {
+    borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.sm), paddingHorizontal: rem(space.md),
+    paddingVertical: rem(0.625), fontSize: rem(font.md), color: colors.text, backgroundColor: colors.white,
+    minHeight: rem(size.input),
+  },
+  dateRange: { flexDirection: 'row', gap: rem(space.sm), flexWrap: 'wrap' },
+  // app shell
+  shellWide: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
+  sidebar: { width: rem(size.sidebar), backgroundColor: colors.primaryDark, padding: rem(space.lg), gap: rem(space.xs) },
+  sidebarSub: { marginBottom: rem(space.lg) },
+  sidebarItem: { paddingVertical: rem(0.625), paddingHorizontal: rem(space.md), borderRadius: rem(radius.sm) },
+  sidebarItemActive: { backgroundColor: colors.sidebarActive },
+  shellPhone: { flex: 1, backgroundColor: colors.bg },
+  tabBar: { flexDirection: 'row', backgroundColor: colors.white, borderTopWidth: 1, borderColor: colors.border },
+  tab: {
+    flex: 1, alignItems: 'center', paddingVertical: rem(0.8125),
+    borderTopWidth: rem(size.tabIndicator), borderColor: 'transparent',
+  },
+  tabActive: { borderColor: colors.primary },
+});

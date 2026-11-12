@@ -1,0 +1,216 @@
+import React from 'react';
+import {
+  ActivityIndicator, Pressable, ScrollView, Text, TextInput, View,
+  useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle,
+} from 'react-native';
+import { BREAKPOINT, colors, font, rem, styles } from './theme';
+
+export const useWide = () => useWindowDimensions().width >= BREAKPOINT;
+
+export const fmt = (v: any, digits = 2): string => {
+  if (v === null || v === undefined || v === '') return '-';
+  const n = Number(v);
+  if (Number.isNaN(n)) return String(v);
+  return n.toLocaleString('en-IN', { maximumFractionDigits: digits });
+};
+export const money = (v: any) => (v === null || v === undefined ? '-' : '₹' + fmt(v));
+export const today = () => new Date().toISOString().slice(0, 10);
+export const dateStr = (v: any) => (v ? String(v).slice(0, 10) : '-');
+export const dateTime = (v: any) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
+
+/** Text. `size` is in rem; use the `font` tokens from theme. */
+export function Txt({ children, style, bold, muted, size, color, numberOfLines }: {
+  children?: React.ReactNode; style?: StyleProp<TextStyle>; bold?: boolean; muted?: boolean;
+  size?: number; color?: string; numberOfLines?: number;
+}) {
+  return (
+    <Text numberOfLines={numberOfLines} style={[
+      styles.text, muted && { color: colors.muted }, size ? { fontSize: rem(size) } : null,
+      bold && { fontWeight: '700' }, color ? { color } : null, style,
+    ]}>{children}</Text>
+  );
+}
+
+export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  return <View style={[styles.card, style]}>{children}</View>;
+}
+
+export function Screen({ title, subtitle, actions, children }: {
+  title: string; subtitle?: string; actions?: React.ReactNode; children: React.ReactNode;
+}) {
+  const wide = useWide();
+  return (
+    <ScrollView style={styles.screenScroll} contentContainerStyle={[styles.screenContent, wide && styles.screenContentWide]}
+      keyboardShouldPersistTaps="handled">
+      <View style={styles.screenInner}>
+        <View style={styles.screenHeader}>
+          <View style={styles.screenTitleBox}>
+            <Txt size={wide ? font.xl : font.lg} bold>{title}</Txt>
+            {subtitle ? <Txt muted>{subtitle}</Txt> : null}
+          </View>
+          {actions ? <View style={styles.screenActions}>{actions}</View> : null}
+        </View>
+        {children}
+      </View>
+    </ScrollView>
+  );
+}
+
+type BtnKind = 'primary' | 'ghost' | 'danger' | 'accent';
+export function Btn({ label, onPress, kind = 'primary', small, disabled, loading, style }: {
+  label: string; onPress?: () => void; kind?: BtnKind; small?: boolean; disabled?: boolean; loading?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const bg = { primary: colors.primary, ghost: 'transparent', danger: colors.danger, accent: colors.accent }[kind];
+  const fg = kind === 'ghost' ? colors.primary : colors.white;
+  return (
+    <Pressable onPress={onPress} disabled={disabled || loading}
+      style={({ pressed }) => [styles.btn, small && styles.btnSmall, { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.8 : 1 },
+        kind === 'ghost' && styles.btnGhost, style]}>
+      {loading ? <ActivityIndicator color={fg} /> : <Text style={[styles.btnLabel, small && styles.btnLabelSmall, { color: fg }]}>{label}</Text>}
+    </Pressable>
+  );
+}
+
+const tones = {
+  ok: ['#DDF1E6', colors.ok], warn: ['#FBEBCF', colors.warn], bad: ['#F8DEDB', colors.danger],
+  info: ['#E1ECF7', colors.info], neutral: [colors.chip, colors.muted],
+} as const;
+export type Tone = keyof typeof tones;
+
+export function Badge({ label, tone = 'neutral' }: { label: string; tone?: Tone }) {
+  const [bg, fg] = tones[tone];
+  return (
+    <View style={[styles.badge, { backgroundColor: bg }]}>
+      <Text style={[styles.badgeLabel, { color: fg }]}>{label}</Text>
+    </View>
+  );
+}
+
+export const statusTone = (st?: string | null): Tone =>
+  ({ Accepted: 'ok', posted: 'ok', approved: 'ok', Paid: 'ok', Pending: 'warn', pending: 'warn', Unpaid: 'bad',
+     Partial: 'warn', Rejected: 'bad', rejected: 'bad', submitted: 'warn' } as Record<string, Tone>)[st ?? ''] ?? 'neutral';
+
+export function Banner({ tone = 'info', children }: { tone?: Tone; children: React.ReactNode }) {
+  const [bg, fg] = tones[tone];
+  return (
+    <View style={[styles.banner, { backgroundColor: bg }]}>
+      {typeof children === 'string' ? <Text style={[styles.bannerLabel, { color: fg }]}>{children}</Text> : children}
+    </View>
+  );
+}
+
+export function Stat({ label, value, unit, tone, onPress }: {
+  label: string; value: React.ReactNode; unit?: string; tone?: Tone; onPress?: () => void;
+}) {
+  const fg = tone ? tones[tone][1] : colors.text;
+  return (
+    <Pressable onPress={onPress} disabled={!onPress} style={[styles.card, styles.stat]}>
+      <Txt muted size={font.sm}>{label}</Txt>
+      <Txt size={font.xl} bold color={fg}>{value}<Txt muted size={font.sm}> {unit}</Txt></Txt>
+    </Pressable>
+  );
+}
+
+export function Chips({ options, value, onChange }: {
+  options: { value: string; label: string }[]; value: string; onChange: (v: string) => void;
+}) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      {options.map((o) => (
+        <Pressable key={o.value} onPress={() => onChange(o.value)}
+          style={[styles.chip, value === o.value && styles.chipActive]}>
+          <Text style={[styles.chipLabel, { color: value === o.value ? colors.white : colors.text }]}>{o.label}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
+export interface Col {
+  key: string;
+  label: string;
+  render?: (row: any) => React.ReactNode;
+  flex?: number;
+  align?: 'left' | 'right';
+  primary?: boolean; // used as the card title on phones
+  hideOnPhone?: boolean;
+}
+
+/** A table on wide screens, a stack of cards on phones. */
+export function DataList({ rows, cols, onPress, empty = 'Nothing here yet.' }: {
+  rows: any[] | undefined; cols: Col[]; onPress?: (row: any) => void; empty?: string;
+}) {
+  const wide = useWide();
+  if (!rows) return <ActivityIndicator style={styles.loader} color={colors.primary} />;
+  if (!rows.length) return <Card><Txt muted>{empty}</Txt></Card>;
+  const cell = (c: Col, r: any) => (c.render ? c.render(r) : <Txt>{r[c.key] === null || r[c.key] === undefined || r[c.key] === '' ? '-' : String(r[c.key])}</Txt>);
+
+  if (!wide) {
+    const primary = cols.find((c) => c.primary) ?? cols[0];
+    return (
+      <View style={styles.cardList}>
+        {rows.map((r, i) => (
+          <Pressable key={r.id ?? r.item_key ?? i} onPress={onPress ? () => onPress(r) : undefined} style={styles.card}>
+            <View style={styles.cardTitle}>{cell(primary, r)}</View>
+            {cols.filter((c) => c !== primary && !c.hideOnPhone).map((c) => (
+              <View key={c.key} style={styles.cardLine}>
+                <Txt muted size={font.sm}>{c.label}</Txt>
+                <View style={styles.cardValue}>{cell(c, r)}</View>
+              </View>
+            ))}
+          </Pressable>
+        ))}
+      </View>
+    );
+  }
+  return (
+    <View style={[styles.card, styles.cardFlush]}>
+      <View style={[styles.tr, styles.trHead]}>
+        {cols.map((c) => (
+          <View key={c.key} style={[{ flex: c.flex ?? 1 }, c.align === 'right' ? styles.cellEnd : styles.cellStart]}>
+            <Txt bold size={font.sm} color={colors.white}>{c.label}</Txt>
+          </View>
+        ))}
+      </View>
+      {rows.map((r, i) => (
+        <Pressable key={r.id ?? r.item_key ?? i} onPress={onPress ? () => onPress(r) : undefined}
+          style={({ hovered }: any) => [styles.tr, { backgroundColor: hovered && onPress ? colors.chip : i % 2 ? colors.rowAlt : colors.white }]}>
+          {cols.map((c) => (
+            <View key={c.key} style={[{ flex: c.flex ?? 1 }, c.align === 'right' ? styles.cellEnd : styles.cellStart]}>{cell(c, r)}</View>
+          ))}
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+export function KV({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <View style={styles.kv}>
+      <Txt muted>{label}</Txt>
+      <View style={styles.cardValue}>{typeof value === 'string' || typeof value === 'number' ? <Txt>{value}</Txt> : value}</View>
+    </View>
+  );
+}
+
+export function Input(props: React.ComponentProps<typeof TextInput> & { label?: string }) {
+  const { label, style, ...rest } = props;
+  return (
+    <View style={styles.field}>
+      {label ? <Txt muted size={font.sm}>{label}</Txt> : null}
+      <TextInput placeholderTextColor={colors.placeholder} {...rest} style={[styles.input, style]} />
+    </View>
+  );
+}
+
+export function DateRange({ from, to, onChange }: { from: string; to: string; onChange: (from: string, to: string) => void }) {
+  return (
+    <View style={styles.dateRange}>
+      <Input label="From (YYYY-MM-DD)" value={from} onChangeText={(v) => onChange(v, to)} placeholder="any" />
+      <Input label="To (YYYY-MM-DD)" value={to} onChangeText={(v) => onChange(from, v)} placeholder="any" />
+    </View>
+  );
+}
+
+export const errText = (e: any) => (e?.message as string) ?? 'Something went wrong';

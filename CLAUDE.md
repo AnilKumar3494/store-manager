@@ -30,3 +30,8 @@ Users are in India, on phones, Android tablets, mobile web, laptops and desktops
 
 ## Built components
 (none yet; list each `dev-*` branch here as it is built/merged)
+
+## Styling convention
+- All colours, sizes and shared styles live in `apps/app/src/lib/theme.ts` (`colors`, `font`, `space`, `radius`, `size`, `styles`). Sizes are written in **rem** and converted with `rem()` (1rem = 16px, change `REM` to scale everything); `em(n, fontRem)` for sizes relative to a font.
+- No inline pixel sizes, font sizes, paddings or colours in screens/components. Add a token or a named style to `theme.ts` instead.
+- React Native has no CSS units, so rem/em are converted to numbers in `theme.ts`.

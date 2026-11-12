@@ -1,0 +1,64 @@
+import React from 'react';
+import { Pressable, View } from 'react-native';
+import { Slot, router, usePathname } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { colors, font, styles } from '@/lib/theme';
+import { Txt, useWide } from '@/lib/ui';
+
+interface NavItem { href: string; label: string; tab?: boolean }
+
+export const NAV: NavItem[] = [
+  { href: '/', label: 'Dashboard', tab: true },
+  { href: '/inward', label: 'Inward', tab: true },
+  { href: '/stock', label: 'Stock' },
+  { href: '/production', label: 'Production', tab: true },
+  { href: '/dispatch', label: 'Dispatch', tab: true },
+  { href: '/closing', label: 'Daily closing' },
+  { href: '/reports', label: 'Reports' },
+  { href: '/masters', label: 'Master data' },
+  { href: '/audit', label: 'Audit log' },
+];
+
+const isActive = (path: string, href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
+
+export default function AppShell() {
+  const path = usePathname();
+  const wide = useWide();
+
+  if (wide) {
+    return (
+      <View style={styles.shellWide}>
+        <View style={styles.sidebar}>
+          <Txt size={font.lg} bold color={colors.white}>Oil Store</Txt>
+          <Txt size={font.xs} color={colors.sidebarMuted} style={styles.sidebarSub}>Store Manager</Txt>
+          {NAV.map((n) => (
+            <Pressable key={n.href} onPress={() => router.navigate(n.href as any)}
+              style={[styles.sidebarItem, isActive(path, n.href) && styles.sidebarItemActive]}>
+              <Txt color={colors.white} bold={isActive(path, n.href)}>{n.label}</Txt>
+            </Pressable>
+          ))}
+        </View>
+        <View style={styles.fill}><Slot /></View>
+      </View>
+    );
+  }
+
+  const tabs = NAV.filter((n) => n.tab);
+  const moreActive = !tabs.some((t) => isActive(path, t.href));
+  return (
+    <SafeAreaView style={styles.shellPhone} edges={['top', 'bottom']}>
+      <View style={styles.fill}><Slot /></View>
+      <View style={styles.tabBar}>
+        {[...tabs, { href: '/more', label: 'More' }].map((t) => {
+          const active = t.href === '/more' ? moreActive : isActive(path, t.href);
+          return (
+            <Pressable key={t.href} onPress={() => router.navigate(t.href as any)}
+              style={[styles.tab, active && styles.tabActive]}>
+              <Txt size={font.xs} bold={active} color={active ? colors.primary : colors.muted}>{t.label}</Txt>
+            </Pressable>
+          );
+        })}
+      </View>
+    </SafeAreaView>
+  );
+}
