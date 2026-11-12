@@ -1,15 +1,13 @@
 import React from 'react';
 import { Pressable } from 'react-native';
 import { router } from 'expo-router';
-import { useAuth } from '@/lib/auth';
-import { Btn, Card, Screen, Txt } from '@/lib/ui';
+import { Card, Screen, Txt } from '@/lib/ui';
 import { NAV } from './_layout';
 
 export default function More() {
-  const { user, isAdmin, logout } = useAuth();
-  const items = NAV.filter((n) => !n.tab && (!n.admin || isAdmin));
+  const items = NAV.filter((n) => !n.tab);
   return (
-    <Screen title="More" subtitle={`Signed in as ${user?.name ?? user?.username}`}>
+    <Screen title="More" subtitle="Store Manager">
       <Card style={{ padding: 0 }}>
         {items.map((n, i) => (
           <Pressable key={n.href} onPress={() => router.navigate(n.href as any)}
@@ -18,7 +16,6 @@ export default function More() {
           </Pressable>
         ))}
       </Card>
-      <Btn label="Sign out" kind="ghost" onPress={logout} />
     </Screen>
   );
 }

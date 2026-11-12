@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import argon2 from 'argon2';
-import { can, effectiveRole, fgKey, rawKey } from '@oilstore/shared';
+import { can } from '@oilstore/shared';
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { USER_NAME_SQL, requireAuth, requireCan } from './auth.js';
 import { InsufficientStock } from './ledger.js';
@@ -30,28 +29,6 @@ export async function routes(app: FastifyInstance) {
 
   app.get('/health', async () => ({ ok: true }));
 
-  // ---------------------------------------------------------------- auth
-  app.post('/auth/login', async (req, reply) => {
-    const { username, password } = (req.body as any) ?? {};
-    const r = await pool.query(`SELECT * FROM users WHERE lower(username)=lower($1) AND active`, [username ?? '']);
-    const u = r.rows[0];
-    if (!u || !(await argon2.verify(u.password_hash, password ?? '').catch(() => false))) {
-      return reply.code(401).send({ error: 'Wrong username or password' });
-    }
-    const token = app.jwt.sign(
-      { id: u.id, username: u.username, name: u.name, role: u.role },
-      { expiresIn: '7d' },
-    );
-    await audit(pool, u.id, 'login', 'users', u.id, null, null);
-    // The client only ever sees the effective role, so super admin is never exposed.
-    return { token, user: { id: u.id, username: u.username, name: u.name, role: effectiveRole(u.role) } };
-  });
-
-  app.get('/auth/me', { preHandler: requireAuth }, async (req) => {
-    const u = req.user;
-    return { id: u.id, username: u.username, name: u.name, role: effectiveRole(u.role) };
-  });
-
   // ------------------------------------------------------------- masters
   app.get('/masters', { preHandler: requireAuth }, async (req) => {
     const { kind, all } = req.query as any;
@@ -79,50 +56,6 @@ export async function routes(app: FastifyInstance) {
       const rec = await updateRow(c, 'master_items', id, pick(b, ['name', 'data', 'active']));
       await audit(c, req.user.id, 'update', 'master_items', id, old, rec);
       return rec;
-    });
-  });
-
-  // --------------------------------------------------------------- users
-  app.get('/users', { preHandler: requireCan('users.manage') }, async () => {
-    const r = await pool.query(
-      `SELECT id, username, name, role, active, created_at FROM users WHERE role <> 'super_admin' ORDER BY id`,
-    );
-    return r.rows;
-  });
-
-  app.post('/users', { preHandler: requireCan('users.manage') }, async (req, reply) => {
-    const b = req.body as any;
-    if (!b.username || !b.password) return reply.code(400).send({ error: 'Username and password are needed' });
-    const role = b.role === 'admin' ? 'admin' : 'store_manager';
-    const hash = await argon2.hash(b.password);
-    try {
-      return await tx(async (c) => {
-        const rec = await insertRow(c, 'users', { username: b.username, password_hash: hash, name: b.name ?? null, role });
-        await audit(c, req.user.id, 'create', 'users', rec.id, null, { username: rec.username, role });
-        const { password_hash, ...safe } = rec;
-        return safe;
-      });
-    } catch (e: any) {
-      if (e.code === '23505') return reply.code(409).send({ error: 'That username is already taken' });
-      throw e;
-    }
-  });
-
-  app.put('/users/:id', { preHandler: requireCan('users.manage') }, async (req, reply) => {
-    const id = Number((req.params as any).id);
-    const b = req.body as any;
-    const row: any = pick(b, ['name', 'active']);
-    if (b.role === 'admin' || b.role === 'store_manager') row.role = b.role;
-    if (b.password) row.password_hash = await argon2.hash(b.password);
-    return tx(async (c) => {
-      const old = (await c.query(`SELECT id, username, name, role, active FROM users WHERE id=$1`, [id])).rows[0];
-      if (!old || old.role === 'super_admin') return reply.code(404).send({ error: 'User not found' });
-      const rec = await updateRow(c, 'users', id, row);
-      await audit(c, req.user.id, b.password ? 'update (password)' : 'update', 'users', id, old, {
-        name: rec.name, role: rec.role, active: rec.active,
-      });
-      const { password_hash, ...safe } = rec;
-      return safe;
     });
   });
 

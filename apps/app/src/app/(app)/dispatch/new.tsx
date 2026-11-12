@@ -3,7 +3,6 @@ import { router } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CHANNELS, PACK_SIZES, PAYMENT_STATUSES } from '@oilstore/shared';
 import { api } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
 import { FormFields, useValues, type FieldDef } from '@/lib/form';
 import { StockBlocked, isStockError } from '@/lib/override';
 import { Banner, Btn, Card, Screen, Txt, errText, money, today } from '@/lib/ui';
@@ -28,7 +27,6 @@ const fields: FieldDef[] = [
 ];
 
 export default function DispatchNew() {
-  const { isAdmin } = useAuth();
   const qc = useQueryClient();
   const [v, set] = useValues<Record<string, any>>({ sales_date: today(), dispatch_date: today() });
   const [error, setError] = useState<unknown>(null);
@@ -41,18 +39,11 @@ export default function DispatchNew() {
     onSuccess: () => { qc.invalidateQueries(); router.navigate('/dispatch' as any); },
     onError: (e) => setError(e),
   });
-  const request = useMutation({
-    mutationFn: () => api('/approvals', { body: { type: 'override', payload: {
-      kind: 'dispatch', body: v, summary: `Dispatch ${v.qty} (stock was short)` } } }),
-    onSuccess: () => { qc.invalidateQueries(); router.navigate('/approvals' as any); },
-    onError: (e) => setError(e),
-  });
 
   return (
     <Screen title="New dispatch / sale" subtitle="Reduces finished goods stock">
       {error && !isStockError(error) ? <Banner tone="bad">{errText(error)}</Banner> : null}
-      <StockBlocked error={error} isAdmin={isAdmin} busy={save.isPending || request.isPending}
-        onOverride={() => save.mutate(true)} onRequest={() => request.mutate()} />
+      <StockBlocked error={error} busy={save.isPending} onOverride={() => save.mutate(true)} />
       <Card><FormFields fields={fields} values={v} onChange={set} /></Card>
       <Card><Txt muted>Total invoice value: <Txt bold>{total != null ? money(total) : '-'}</Txt></Txt></Card>
       <Btn label="Save dispatch" loading={save.isPending} onPress={() => { setError(null); save.mutate(false); }} />

@@ -2,12 +2,10 @@ import React, { useState } from 'react';
 import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
 import { FormFields, useValues, type FieldDef } from '@/lib/form';
 import { Banner, Btn, Card, Screen, errText, today } from '@/lib/ui';
 
 export default function Adjust() {
-  const { isAdmin } = useAuth();
   const qc = useQueryClient();
   const { data: stock } = useQuery({ queryKey: ['stock'], queryFn: () => api<any[]>('/stock') });
   const [v, set] = useValues<Record<string, any>>({ kind: 'damage', date: today() });
@@ -31,15 +29,15 @@ export default function Adjust() {
         summary: `${item?.name ?? 'Item'}: ${qty} ${item?.unit ?? ''}`,
       } } });
     },
-    onSuccess: () => { qc.invalidateQueries(); router.navigate('/approvals' as any); },
+    onSuccess: () => { qc.invalidateQueries(); router.navigate('/stock' as any); },
     onError: (e) => setError(errText(e)),
   });
 
   return (
-    <Screen title="Damage / adjustment" subtitle={isAdmin ? 'Posted immediately and recorded' : 'Goes to the admin for approval before stock changes'}>
+    <Screen title="Damage / adjustment" subtitle="Posted to the stock ledger straight away and recorded in the audit log">
       {error ? <Banner tone="bad">{error}</Banner> : null}
       <Card><FormFields fields={fields} values={v} onChange={set} /></Card>
-      <Btn label={isAdmin ? 'Save' : 'Submit for approval'} loading={save.isPending} onPress={() => { setError(''); save.mutate(); }} />
+      <Btn label="Save" loading={save.isPending} onPress={() => { setError(''); save.mutate(); }} />
     </Screen>
   );
 }

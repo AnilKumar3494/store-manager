@@ -15,13 +15,13 @@ const stockCols: Col[] = [
 ];
 
 export default function Dashboard() {
-  const { user, can, isAdmin } = useAuth();
+  const { can } = useAuth();
   const { data, error, refetch, isFetching } = useQuery({ queryKey: ['dashboard'], queryFn: () => api('/dashboard'), refetchInterval: 60_000 });
   const t = data?.today;
   const openStock = (r: any) => router.navigate({ pathname: '/stock/ledger', params: { item_key: r.item_key, name: r.name } } as any);
 
   return (
-    <Screen title={`Hello, ${user?.name?.split(' ')[0] ?? user?.username}`} subtitle="Today at the unit"
+    <Screen title="Store dashboard" subtitle="Today at the unit"
       actions={<Btn label={isFetching ? 'Refreshing…' : 'Refresh'} kind="ghost" small onPress={() => refetch()} />}>
       {error ? <Banner tone="bad">{(error as Error).message}</Banner> : null}
 
@@ -39,8 +39,6 @@ export default function Dashboard() {
           <Stat label="Oil produced" value={fmt(t.oil_litres, 1)} unit="L" />
           <Stat label="Oil cake produced" value={fmt(t.cake_kg, 1)} unit="kg" />
           <Stat label="Dispatches" value={t.dispatch_count} onPress={() => router.navigate('/dispatch' as any)} />
-          <Stat label={isAdmin ? 'Waiting for approval' : 'My pending requests'} value={t.pending_approvals}
-            tone={t.pending_approvals > 0 ? 'warn' : undefined} onPress={() => router.navigate('/approvals' as any)} />
         </View>
       ) : null}
 

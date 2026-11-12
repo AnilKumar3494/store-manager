@@ -2,6 +2,9 @@
 
 Store Manager module for a cold-pressed oil unit. Expo (React Native + web) app, Fastify API, PostgreSQL.
 
+**Login is switched off on this branch (`main`).** Everyone is the Store Manager and every action posts immediately.
+The full version with login, Admin / Store Manager roles, approvals and user management is on the `auth-roles` branch.
+
 ## Run it (3 terminals, from this folder)
 
 ```
@@ -13,17 +16,10 @@ pnpm web        # app in the browser (or `pnpm app` for the QR code / Android)
 First time only (schema + mock data), from `apps/api`:
 
 ```
+cp .env.example .env
 pnpm db:migrate
 pnpm db:seed      # re-running it resets all data
 ```
-
-## Logins (mock data)
-
-| Username | Password   | Role |
-|----------|------------|------|
-| admin    | admin123   | Admin (business owner) |
-| store    | store123   | Store manager |
-| dev      | dev123     | Super admin (same screens as Admin, never shown anywhere in the app) |
 
 ## Phone / tablet testing
 
@@ -34,8 +30,14 @@ If it cannot connect, allow Node.js through Windows Firewall (private networks),
 
 - `apps/app` – Expo app (phone, tablet, web). Sidebar on wide screens, bottom tabs on phones.
 - `apps/api` – Fastify API (`src/ops.ts` holds the stock rules, `src/ledger.ts` the ledger engine).
-- `packages/shared` – roles, permissions and constants used by both.
+- `packages/shared` – constants used by both.
 - `db/001_schema.sql` – database schema. Nothing is required except keys.
+
+## Getting login back later
+
+`git diff main auth-roles` shows exactly what login adds. Either merge `auth-roles` into `main`,
+or re-apply the pieces: `apps/api/src/auth.ts`, the `/auth` and `/users` routes, `apps/app/src/lib/auth.tsx`,
+the login and users screens, and the approvals screen.
 
 ## Moving to Neon later
 

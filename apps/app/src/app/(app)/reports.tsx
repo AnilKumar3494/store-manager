@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { Badge, DataList, DateRange, Screen, Txt, dateTime, fmt, statusTone } from '@/lib/ui';
+import { DataList, DateRange, Screen, Txt, dateTime, fmt } from '@/lib/ui';
 
 export default function Reports() {
   const [from, setFrom] = useState('');
@@ -30,9 +30,7 @@ export default function Reports() {
         { key: 'item', label: 'Item', flex: 1.5, render: (r) => <Txt>{r.payload?.item_name ?? '-'}</Txt> },
         { key: 'qty', label: 'Quantity', align: 'right', render: (r) => <Txt>{fmt(r.payload?.qty, 3)} {r.payload?.unit ?? ''}</Txt> },
         { key: 'reason', label: 'Reason', flex: 1.5, render: (r) => <Txt>{r.payload?.reason ?? '-'}</Txt> },
-        { key: 'requested_by_name', label: 'Requested by' },
-        { key: 'status', label: 'Approval', render: (r) => <Badge label={r.status} tone={statusTone(r.status)} /> },
-        { key: 'decided_by_name', label: 'Approved by' },
+        { key: 'requested_by_name', label: 'Recorded by' },
       ]} />
     </Screen>
   );

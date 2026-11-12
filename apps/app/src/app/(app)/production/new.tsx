@@ -2,13 +2,11 @@ import React, { useState } from 'react';
 import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { useAuth } from '@/lib/auth';
 import { FormFields, useValues, type FieldDef } from '@/lib/form';
 import { StockBlocked, isStockError } from '@/lib/override';
 import { Banner, Btn, Card, Screen, Txt, errText, fmt, today } from '@/lib/ui';
 
 export default function IssueNew() {
-  const { isAdmin } = useAuth();
   const qc = useQueryClient();
   const { data: lots } = useQuery({ queryKey: ['inward', '', ''], queryFn: () => api<any[]>('/inward?from=&to=') });
   const [v, set] = useValues<Record<string, any>>({ production_date: today() });
@@ -43,20 +41,13 @@ export default function IssueNew() {
     mutationFn: (override: boolean) => api('/batches', { body: { ...v, override } }),
     onSuccess: done, onError: (e) => setError(e),
   });
-  const request = useMutation({
-    mutationFn: () => api('/approvals', { body: { type: 'override', payload: {
-      kind: 'issue', body: v, summary: `Issue ${v.input_qty_kg} kg to Ganuga (stock was short)` } } }),
-    onSuccess: () => { qc.invalidateQueries(); router.navigate('/approvals' as any); },
-    onError: (e) => setError(e),
-  });
 
   return (
     <Screen title="Issue material to Ganuga" subtitle="Creates a production batch and reduces raw material stock">
       {error && !isStockError(error) ? <Banner tone="bad">{errText(error)}</Banner> : null}
-      <StockBlocked error={error} isAdmin={isAdmin} busy={save.isPending || request.isPending}
-        onOverride={() => save.mutate(true)} onRequest={() => request.mutate()} />
+      <StockBlocked error={error} busy={save.isPending} onOverride={() => save.mutate(true)} />
       <Card><FormFields fields={fields} values={v} onChange={onChange} /></Card>
-      <Txt muted size={13}>A unique Batch ID is generated when you save. Stock can't go negative unless an admin approves an override.</Txt>
+      <Txt muted size={13}>A unique Batch ID is generated when you save. Stock can't go negative unless you confirm an override.</Txt>
       <Btn label="Issue material" loading={save.isPending} onPress={() => { setError(null); save.mutate(false); }} />
     </Screen>
   );

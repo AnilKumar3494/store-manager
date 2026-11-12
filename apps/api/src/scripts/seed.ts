@@ -1,6 +1,5 @@
 // Mock data for testing. Safe to re-run: wipes data tables first (ledger is truncated, which is fine for dev).
 import 'dotenv/config';
-import argon2 from 'argon2';
 import { pool, tx } from '../db.js';
 import { createBatch, createDispatch, createInward, postBatchOutput, saveBatchOutput } from '../ops.js';
 import { postLedger } from '../ledger.js';
@@ -10,14 +9,8 @@ await pool.query(`
   RESTART IDENTITY;
   ALTER SEQUENCE batch_seq RESTART; ALTER SEQUENCE lot_seq RESTART;`);
 
-const users = [
-  ['dev', 'dev123', 'Developer', 'super_admin'],
-  ['admin', 'admin123', 'Owner', 'admin'],
-  ['store', 'store123', 'Ravi (Store Manager)', 'store_manager'],
-];
-for (const [u, p, n, r] of users) {
-  await pool.query(`INSERT INTO users (username,password_hash,name,role) VALUES ($1,$2,$3,$4)`, [u, await argon2.hash(p), n, r]);
-}
+// Login is switched off for now; one placeholder user (id 1) is who every entry is attributed to.
+await pool.query(`INSERT INTO users (username,password_hash,name,role) VALUES ('store','disabled','Store Manager','store_manager')`);
 
 const ids: Record<string, number> = {};
 async function master(kind: string, name: string, data: any = {}) {
@@ -56,7 +49,7 @@ const today = new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
 
 await tx(async (c) => {
-  const store = 3;
+  const store = 1;
   const lot = async (mat: string, sup: string, kg: number, rate: number, date: string, quality = 'Accepted') =>
     createInward(c, {
       purchase_date: date, invoice_no: `INV-${Math.floor(Math.random() * 9000 + 1000)}`,
@@ -79,7 +72,7 @@ await tx(async (c) => {
     end_time: '12:30', oil_product_id: ids['product:Groundnut oil'], oil_litres: 110,
     cake_product_id: ids['product:Groundnut oil cake'], cake_kg: 175, wastage_kg: 15,
   });
-  await postBatchOutput(c, b1.id, 2);
+  await postBatchOutput(c, b1.id, store);
 
   const b2 = await createBatch(c, {
     production_date: daysAgo(1), ganuga_id: ids['ganuga:Ganuga 2'], employee_id: ids['employee:Mahesh'],
@@ -89,9 +82,7 @@ await tx(async (c) => {
     end_time: '13:00', oil_product_id: ids['product:Sesame oil'], oil_litres: 78,
     cake_product_id: ids['product:Sesame oil cake'], cake_kg: 110, wastage_kg: 8,
   });
-  await c.query(`UPDATE batches SET output_status='pending' WHERE id=$1`, [b2.id]);
-  await c.query(`INSERT INTO approvals (type, ref_table, ref_id, requested_by, payload) VALUES ('output','batches',$1,$2,$3)`,
-    [b2.id, store, { batch_no: b2.batch_no }]);
+  await postBatchOutput(c, b2.id, store);
 
   await createDispatch(c, {
     sales_date: daysAgo(2), invoice_no: 'SI-0001', customer_id: ids['customer:Sai Stores'],
@@ -104,8 +95,8 @@ await tx(async (c) => {
     unit_price: 210, gst_rate: 5, dispatch_date: today, payment_status: 'Unpaid',
   }, store, false);
 
-  await postLedger(c, { itemKey: `fg:${ids['product:Groundnut oil']}`, qty: -3, moveType: 'damage', note: 'Bottle leakage', userId: 2 });
+  await postLedger(c, { itemKey: `fg:${ids['product:Groundnut oil']}`, qty: -3, moveType: 'damage', note: 'Bottle leakage', userId: store });
 });
 
-console.log('seeded. logins: admin/admin123, store/store123, dev/dev123 (hidden super admin)');
+console.log('seeded mock data (no login needed)');
 await pool.end();
