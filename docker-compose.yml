@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:17
+    container_name: oilstore-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: oilstore
+      POSTGRES_PASSWORD: oilstore
+      POSTGRES_DB: oilstore
+    ports:
+      - "15432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:
