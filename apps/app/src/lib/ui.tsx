@@ -14,7 +14,12 @@ export const fmt = (v: any, digits = 2): string => {
   return n.toLocaleString('en-IN', { maximumFractionDigits: digits });
 };
 export const money = (v: any) => (v === null || v === undefined ? '-' : '₹' + fmt(v));
-export const today = () => new Date().toISOString().slice(0, 10);
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** Date -> 'YYYY-MM-DD' in the device's own time zone */
+export const toYmd = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+/** Date -> 'HH:MM' (24 hour) in the device's own time zone */
+export const toHm = (d: Date) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+export const today = () => toYmd(new Date());
 export const dateStr = (v: any) => (v ? String(v).slice(0, 10) : '-');
 export const dateTime = (v: any) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
 
@@ -194,22 +199,26 @@ export function KV({ label, value }: { label: string; value: React.ReactNode }) 
   );
 }
 
-export function Input(props: React.ComponentProps<typeof TextInput> & { label?: string }) {
-  const { label, style, ...rest } = props;
+/** Label above, control in the middle, optional hint below. Every form control sits in one of these. */
+export function Field({ label, hint, wide, children }: {
+  label?: string; hint?: string; wide?: boolean; children: React.ReactNode;
+}) {
   return (
-    <View style={styles.field}>
+    <View style={[styles.field, wide && styles.fieldWide]}>
       {label ? <Txt muted size={font.sm}>{label}</Txt> : null}
-      <TextInput placeholderTextColor={colors.placeholder} {...rest} style={[styles.input, style]} />
+      {children}
+      {hint ? <Txt muted size={font.xs}>{hint}</Txt> : null}
     </View>
   );
 }
 
-export function DateRange({ from, to, onChange }: { from: string; to: string; onChange: (from: string, to: string) => void }) {
+export function Input(props: React.ComponentProps<typeof TextInput> & { label?: string; hint?: string; wide?: boolean }) {
+  const { label, hint, wide, style, ...rest } = props;
   return (
-    <View style={styles.dateRange}>
-      <Input label="From (YYYY-MM-DD)" value={from} onChangeText={(v) => onChange(v, to)} placeholder="any" />
-      <Input label="To (YYYY-MM-DD)" value={to} onChangeText={(v) => onChange(from, v)} placeholder="any" />
-    </View>
+    <Field label={label} hint={hint} wide={wide}>
+      <TextInput placeholderTextColor={colors.placeholder} {...rest}
+        style={[styles.input, rest.multiline && styles.inputMultiline, style]} />
+    </Field>
   );
 }
 

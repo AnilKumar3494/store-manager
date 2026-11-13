@@ -17,6 +17,7 @@ export const NAV: NavItem[] = [
   { href: '/reports', label: 'Reports' },
   { href: '/masters', label: 'Master data' },
   { href: '/audit', label: 'Audit log' },
+  { href: '/form-demo', label: 'Form inputs (demo)' }, // review-only; remove when real forms exist
 ];
 
 const isActive = (path: string, href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));

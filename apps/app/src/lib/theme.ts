@@ -41,7 +41,7 @@ export const radius = { sm: 0.5, md: 0.625, pill: 1.25 };
 /** Fixed component sizes (rem) */
 export const size = {
   control: 2.5, input: 2.625, sidebar: 14.5, contentMax: 73.75,
-  statMin: 8.75, statBasis: 9.375, fieldBasis: 13.75, tabIndicator: 0.1875,
+  statMin: 8.75, statBasis: 9.375, fieldBasis: 13.75, tabIndicator: 0.1875, multiline: 4.5,
 };
 /** Layout switches to sidebar at this width (px) */
 export const BREAKPOINT = rem(48);
@@ -112,6 +112,18 @@ export const styles = StyleSheet.create({
     minHeight: rem(size.input),
   },
   dateRange: { flexDirection: 'row', gap: rem(space.sm), flexWrap: 'wrap' },
+  inputMultiline: { minHeight: rem(size.multiline), textAlignVertical: 'top' },
+  // form
+  formGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md) },
+  fieldWide: { flexBasis: '100%' },
+  // picker fields (date, time, select)
+  pickerBox: {
+    borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.sm), backgroundColor: colors.white,
+    minHeight: rem(size.input), justifyContent: 'center', overflow: 'hidden',
+  },
+  pickerPad: { paddingHorizontal: rem(space.md) },
+  pickerNative: { color: colors.text },
+  pickerActions: { flexDirection: 'row', gap: rem(space.sm), justifyContent: 'flex-end' },
   // app shell
   shellWide: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
   sidebar: { width: rem(size.sidebar), backgroundColor: colors.primaryDark, padding: rem(space.lg), gap: rem(space.xs) },
@@ -126,3 +138,14 @@ export const styles = StyleSheet.create({
   },
   tabActive: { borderColor: colors.primary },
 });
+
+/**
+ * Plain CSS for the browser's own <input type="date|time"> (web only).
+ * These are real DOM elements, so they take CSS names, not React Native style names.
+ */
+export const webControl = {
+  boxSizing: 'border-box', width: '100%', minHeight: rem(size.input),
+  border: `1px solid ${colors.border}`, borderRadius: rem(radius.sm),
+  padding: `${rem(space.sm)}px ${rem(space.md)}px`,
+  fontSize: rem(font.md), fontFamily: 'inherit', color: colors.text, backgroundColor: colors.white,
+} as const;
