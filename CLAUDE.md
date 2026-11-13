@@ -14,6 +14,10 @@ Users are in India, on phones, Android tablets, mobile web, laptops and desktops
 3. Each component gets its own branch off `main`: `dev-<component-name>` (e.g. `dev-inward`). Do the work there.
 4. The user reviews it and reports back. Merge to `main` only when they say so. Don't commit/push unless asked.
 5. Don't re-ask decisions already made; pick sensible defaults and say what you chose.
+6. **Choosing what's next (hand-off process).** When a component is done and the user asks what's next:
+   - Offer exactly **3 options**, each with what the user would get, and say which one you recommend. Don't start any of them.
+   - When the user picks one, reply with a **copy-pasteable prompt for a new agent** (one fenced code block, nothing they need to edit). The user starts a fresh session and pastes it; you do not build it yourself in the old session.
+   - The prompt must stand on its own: read `CLAUDE.md` and `AGENTS.md` first; component name and branch (`dev-<name>`, and which branch to cut from); current state of branches and servers; what to build (screens, API routes, DB file, fields, behaviour); where to look (spec PDF section, `initial-build` paths to pull from, existing files to reuse); the hard rules that matter for it; what to verify; what to report back; and that it must describe the plan and wait for go-ahead before building (rule 1).
 
 ## Hard rules (carried over)
 - **No field is required or mandatory.** No validation, limits or restrictions unless asked. Business DB columns nullable. Empty entries must save.
@@ -26,13 +30,16 @@ Users are in India, on phones, Android tablets, mobile web, laptops and desktops
 - Windows, Node 26 via nvm-windows, pnpm 12, Docker Desktop for Postgres 17 (old setup: host port 15432).
 - **Port 8081 is taken** on this machine by an EnterpriseDB web server on 127.0.0.1. Run Expo web on another port (e.g. `--port 8082`).
 - Memory can run low; background servers may get auto-stopped.
-- **Expo dev server: leave it ready for review when a change is done.** The user reviews in Expo Go and the browser from `npx expo start --lan --port 8082` (run in `apps/app`). Ordinary code edits reach it by hot reload, so leave it running. Restart it yourself, without asking, when you finish a change that hot reload can't pick up: packages installed or removed, `app.json` / config edits, a new route file that 404s, or the server is not running. Check the port, stop the old process, start it again, confirm the changed screen loads, and give the user the `exp://<LAN IP>:8082` URL. Other servers (API, DB): don't restart unasked.
+- **Expo dev server: leave it ready for review when a change is done.** The user reviews in Expo Go and the browser from `npx expo start --lan --port 8082` (run in `apps/app`). Ordinary code edits reach it by hot reload, so leave it running. Restart it yourself, without asking, when you finish a change that hot reload can't pick up: packages installed or removed, `app.json` / config edits, a new route file that 404s, or the server is not running. Check the port, stop the old process, start it again, confirm the changed screen loads, and give the user the `exp://<LAN IP>:8082` URL.
+- **API server: same idea.** It runs from `npx tsx watch src/index.ts` in `apps/api` (port 3000), so code edits reload by themselves. If it is down, stale (missing routes you just added) or was started without `watch`, restart it yourself when you finish and confirm the new routes answer. After adding a `db/*.sql` file run `pnpm db:migrate`. The database container itself: don't restart or reset unasked.
 - Old stack for reference (see `initial-build`): pnpm workspaces, `apps/app` Expo + Router + TanStack Query, `apps/api` Fastify + raw `pg`, `packages/shared`, `db/001_schema.sql`.
 
 ## Built components
 (list each `dev-*` branch here as it is built/merged)
 - `dev-foundation-layout` (built, not merged): Expo app, API health, app shell, central theme.
 - `dev-form-inputs` (built, not merged; cut from `dev-foundation-layout` because `main` has no app yet): `lib/form.tsx` (`FormFields`, `SelectField`, `DateRange`, `useValues`), `lib/pickers.tsx` + `lib/pickers.web.tsx` (`DateField`, `TimeField` using the device's own pickers), `Field` in `lib/ui.tsx`, review screen `/form-demo` (remove once real forms exist). Dates are `YYYY-MM-DD` text, times `HH:MM`, empty string = not set.
+- `dev-master-data` (built, not merged; cut from `dev-form-inputs`): `db/001_masters.sql` (`master_items`, `audit_log`), `pnpm db:migrate` (applies `db/*.sql` in order, re-runnable), `apps/api/src/masters.ts` (`GET/POST /masters`, `PUT /masters/:id`, every write audit-logged), `MASTER_KINDS` in `packages/shared`, Master data screen (`app/(app)/masters.tsx`), `useMasters` + `MasterSelect` + field type `master` in `lib/form.tsx`. Items are never deleted, only made inactive; inactive items drop out of dropdowns. Extra fields per kind live in the `data` JSON column.
+- Database: the `oilstore-db` container and its volume still hold the **old prototype's tables and seed data** (28 master items, plus `inward`, `batches`, etc.). New schema files must stay compatible with that or the user must agree to a reset.
 
 ## Styling convention
 - All colours, sizes and shared styles live in `apps/app/src/lib/theme.ts` (`colors`, `font`, `space`, `radius`, `size`, `styles`). Sizes are written in **rem** and converted with `rem()` (1rem = 16px, change `REM` to scale everything); `em(n, fontRem)` for sizes relative to a font.

@@ -2,6 +2,8 @@
 import React, { useState } from 'react';
 import { Platform, View } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
+import { useQuery } from '@tanstack/react-query';
+import { api } from './api';
 import { styles } from './theme';
 import { DateField, TimeField } from './pickers';
 import { Field, Input } from './ui';
@@ -36,11 +38,30 @@ export function DateRange({ from, to, onChange }: { from: string; to: string; on
   );
 }
 
+/** One master data list (e.g. 'supplier'). `all` also includes inactive items. */
+export function useMasters(kind: string, all = false) {
+  return useQuery({
+    queryKey: ['masters', kind, all],
+    queryFn: () => api<any[]>(`/masters?kind=${kind}${all ? '&all=1' : ''}`),
+    staleTime: 60_000,
+  });
+}
+
+/** Dropdown filled from a master data list. The value is the item's id. */
+export function MasterSelect({ kind, label, hint, value, onChange }: {
+  kind: string; label?: string; hint?: string; value?: string | number | null; onChange: (v: string | number) => void;
+}) {
+  const { data } = useMasters(kind);
+  const choices = (data ?? []).map((m) => ({ value: m.id as number, label: (m.name as string) ?? `#${m.id}` }));
+  return <SelectField label={label} hint={hint} value={value} onChange={onChange} choices={choices} />;
+}
+
 export interface FieldDef {
   key: string;
   label: string;
-  type?: 'text' | 'number' | 'date' | 'time' | 'select' | 'multiline';
+  type?: 'text' | 'number' | 'date' | 'time' | 'select' | 'master' | 'multiline';
   choices?: Choice[]; // for type 'select'
+  master?: string;    // for type 'master': which list, e.g. 'supplier'
   hint?: string;
   placeholder?: string;
 }
@@ -56,6 +77,7 @@ export function FormFields({ fields, values, onChange }: {
         const set = (x: any) => onChange(f.key, x);
         if (f.type === 'date') return <DateField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} />;
         if (f.type === 'time') return <TimeField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} />;
+        if (f.type === 'master') return <MasterSelect key={f.key} kind={f.master ?? ''} label={f.label} hint={f.hint} value={v} onChange={set} />;
         if (f.type === 'select') return <SelectField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} />;
         return (
           <Input key={f.key} label={f.label} hint={f.hint} value={String(v)} onChangeText={set} placeholder={f.placeholder}

@@ -116,6 +116,7 @@ export const styles = StyleSheet.create({
   // form
   formGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md) },
   fieldWide: { flexBasis: '100%' },
+  formCard: { gap: rem(space.md) },
   // picker fields (date, time, select)
   pickerBox: {
     borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.sm), backgroundColor: colors.white,

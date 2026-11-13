@@ -6,6 +6,7 @@
     "web": "pnpm --filter app web",
     "api": "pnpm --filter api dev",
     "db:up": "docker compose up -d",
-    "db:down": "docker compose down"
+    "db:down": "docker compose down",
+    "db:migrate": "pnpm --filter api migrate"
   }
 }
