@@ -5,6 +5,7 @@ import { pool } from './db.js';
 import { masterRoutes } from './masters.js';
 import { inwardRoutes } from './inward.js';
 import { stockRoutes } from './stock.js';
+import { productionRoutes } from './production.js';
 import { InsufficientStock } from './ledger.js';
 
 const app = Fastify({ logger: true });
@@ -34,5 +35,6 @@ app.setErrorHandler((err: any, _req, reply) => {
 masterRoutes(app);
 inwardRoutes(app);
 stockRoutes(app);
+productionRoutes(app);
 
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });

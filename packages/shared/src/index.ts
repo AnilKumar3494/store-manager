@@ -25,8 +25,10 @@ export const MOVE_LABELS: Record<string, string> = {
   inward: 'Purchase inward',
   inward_correction: 'Inward correction',
   issue: 'Issued to Ganuga',
+  issue_correction: 'Issue correction',
   return: 'Returned',
   output: 'Production output',
+  output_correction: 'Output correction',
   dispatch: 'Dispatch',
   damage: 'Damage',
   adjust: 'Adjustment',
@@ -54,4 +56,21 @@ export function inwardNet(r: any): number | null {
 export function inwardTotal(r: any): number | null {
   const net = inwardNet(r), rate = numOrNull(r?.rate_per_kg);
   return net != null && rate != null ? Math.round(net * rate * 100) / 100 : null;
+}
+
+/** Minutes from start to end (HH:MM). An end before the start counts as past midnight. Null if either is missing. */
+export function batchMinutes(start?: string | null, end?: string | null): number | null {
+  const mins = (t?: string | null) => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(t ?? '');
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const a = mins(start), b = mins(end);
+  if (a == null || b == null) return null;
+  return b >= a ? b - a : b + 1440 - a;
+}
+
+/** Output per 100 of input, e.g. litres of oil per 100 kg of seed. Null when either is missing or input is zero. */
+export function yieldPct(output: any, input: any): number | null {
+  const o = numOrNull(output), i = numOrNull(input);
+  return o != null && i ? Math.round((o / i) * 10000) / 100 : null;
 }

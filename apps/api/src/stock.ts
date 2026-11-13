@@ -48,6 +48,7 @@ const REF_LABELS: Record<string, string> = { batches: 'Production batch', dispat
 // Where a ledger row came from, in words
 function sourceOf(r: any): string {
   if (r.ref_table === 'inward') return `Inward ${r.lot_no ?? `#${r.ref_id}`}`;
+  if (r.ref_table === 'batches') return `Production ${r.note ?? `#${r.ref_id}`}`; // the note holds the batch number
   if (r.ref_table) return `${REF_LABELS[r.ref_table] ?? r.ref_table}${r.ref_id != null ? ` #${r.ref_id}` : ''}`;
   if (r.move_type === 'adjust' || r.move_type === 'damage') return 'Stock adjustment';
   return '';
