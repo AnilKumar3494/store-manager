@@ -1,0 +1,57 @@
+import React, { useState } from 'react';
+import { useLocalSearchParams, router } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { MOVE_LABELS } from '@oilstore/shared';
+import { api } from '@/lib/api';
+import { DateRange } from '@/lib/form';
+import { colors, font } from '@/lib/theme';
+import { Banner, Btn, Card, DataList, KV, Screen, Txt, dateStr, dateTime, errText, fmt, type Col } from '@/lib/ui';
+
+const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
+
+const cols: Col[] = [
+  { key: 'entry_date', label: 'Date', primary: true, render: (r) => <Txt bold>{dateStr(r.entry_date)}</Txt> },
+  { key: 'move_type', label: 'Movement', flex: 1.5, render: (r) => <Txt>{MOVE_LABELS[r.move_type] ?? r.move_type}</Txt> },
+  { key: 'qty_delta', label: 'Quantity', align: 'right', render: (r) => (
+    <Txt bold color={r.qty_delta < 0 ? colors.danger : colors.ok}>{signed(r.qty_delta)}</Txt>) },
+  { key: 'balance', label: 'Balance', align: 'right', render: (r) => <Txt color={r.balance < 0 ? colors.danger : undefined}>{fmt(r.balance, 3)}</Txt> },
+  { key: 'note', label: 'Note', flex: 1.5 },
+  { key: 'source', label: 'From', flex: 1.5, render: (r) => (
+    <Txt color={r.ref_table === 'inward' ? colors.primary : undefined}>{r.source || '-'}</Txt>) },
+  { key: 'ts', label: 'Recorded', flex: 1.5, hideOnPhone: true, render: (r) => <Txt muted size={font.sm}>{dateTime(r.ts)}</Txt> },
+];
+
+export default function StockLedger() {
+  const { item_key } = useLocalSearchParams<{ item_key: string }>();
+  const key = item_key ?? '';
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const { data, error } = useQuery({
+    queryKey: ['stock', 'ledger', key, from, to], staleTime: 0,
+    queryFn: () => api<any>(`/stock/ledger?item_key=${encodeURIComponent(key)}&from=${from}&to=${to}`),
+  });
+  const item = data?.item;
+  const unit = item?.unit ?? '';
+  const actions = (
+    <>
+      <Btn label="Back" kind="ghost" onPress={() => router.navigate('/stock' as any)} />
+      <Btn label="Adjust this item" onPress={() => router.navigate(`/stock/adjust?item_key=${encodeURIComponent(key)}` as any)} />
+    </>
+  );
+  return (
+    <Screen title={item?.name ?? 'Stock history'} actions={actions}
+      subtitle={item ? `Closing stock now: ${fmt(item.balance, 3)} ${unit}` : undefined}>
+      <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
+      {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
+      {data ? (
+        <Card>
+          <KV label={from ? `Opening stock (before ${from})` : 'Opening stock'} value={`${fmt(data.opening, 3)} ${unit}`} />
+          <KV label={to ? `Closing stock (end of ${to})` : 'Closing stock'} value={`${fmt(data.closing, 3)} ${unit}`} />
+          <Txt muted size={font.sm}>Newest first. Rows are never changed or removed; a correction is a new row.</Txt>
+        </Card>
+      ) : null}
+      <DataList rows={error ? [] : data?.rows} cols={cols} empty="No movements in this period."
+        onPress={(r) => { if (r.ref_table === 'inward' && r.ref_id != null) router.navigate(`/inward/${r.ref_id}` as any); }} />
+    </Screen>
+  );
+}

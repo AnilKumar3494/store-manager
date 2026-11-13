@@ -34,6 +34,13 @@ export const MOVE_LABELS: Record<string, string> = {
   opening: 'Opening stock',
 };
 
+/** Kinds of stock adjustment. add puts stock in; remove and damage take it out. */
+export const ADJUST_KINDS = [
+  { value: 'add', label: 'Add stock (+)' },
+  { value: 'remove', label: 'Remove stock (-)' },
+  { value: 'damage', label: 'Damage (-)' },
+];
+
 const numOrNull = (v: any): number | null =>
   v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v);
 

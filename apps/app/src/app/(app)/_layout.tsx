@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 import { Slot, router, usePathname } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, font, styles } from '@/lib/theme';
-import { Txt, useWide } from '@/lib/ui';
+import { Txt, useTablet, useWide } from '@/lib/ui';
 
 interface NavItem { href: string; label: string; tab?: boolean }
 
@@ -25,11 +25,12 @@ const isActive = (path: string, href: string) => (href === '/' ? path === '/' : 
 export default function AppShell() {
   const path = usePathname();
   const wide = useWide();
+  const tablet = useTablet();
 
   if (wide) {
     return (
       <View style={styles.shellWide}>
-        <View style={styles.sidebar}>
+        <View style={[styles.sidebar, tablet && styles.sidebarSlim]}>
           <Txt size={font.lg} bold color={colors.white}>Oil Store</Txt>
           <Txt size={font.xs} color={colors.sidebarMuted} style={styles.sidebarSub}>Store Manager</Txt>
           {NAV.map((n) => (

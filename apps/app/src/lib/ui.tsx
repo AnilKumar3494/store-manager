@@ -1,11 +1,13 @@
 import React from 'react';
 import {
-  ActivityIndicator, Pressable, ScrollView, Text, TextInput, View,
-  useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle,
+  ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View,
+  useWindowDimensions, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
-import { BREAKPOINT, colors, font, rem, styles } from './theme';
+import { BREAKPOINT, BREAKPOINT_FULL, colors, font, rem, size, space, styles } from './theme';
 
 export const useWide = () => useWindowDimensions().width >= BREAKPOINT;
+/** Sidebar layout but not much room: tablets held upright */
+export const useTablet = () => { const w = useWindowDimensions().width; return w >= BREAKPOINT && w < BREAKPOINT_FULL; };
 
 export const fmt = (v: any, digits = 2): string => {
   if (v === null || v === undefined || v === '') return '-';
@@ -140,40 +142,63 @@ export interface Col {
   align?: 'left' | 'right';
   primary?: boolean; // used as the card title on phones
   hideOnPhone?: boolean;
+  min?: number; // narrowest this column may get in the table, in rem (default: size.colMin per flex unit)
 }
 
-/** A table on wide screens, a stack of cards on phones. */
+/** Phones and tablets (the app itself, or a browser on a touch screen). They always get cards, never a table. */
+const isTouch = () => Platform.OS !== 'web' || (typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
+
+const colMin = (c: Col) => rem(c.min ?? size.colMin * (c.flex ?? 1));
+
+/**
+ * Cards on phones and tablets (any touch screen), in as many columns as fit.
+ * A table only on a mouse-driven screen, and only when the list has room for every column.
+ */
 export function DataList({ rows, cols, onPress, empty = 'Nothing here yet.' }: {
   rows: any[] | undefined; cols: Col[]; onPress?: (row: any) => void; empty?: string;
 }) {
   const wide = useWide();
+  const [width, setWidth] = React.useState(0);
   if (!rows) return <ActivityIndicator style={styles.loader} color={colors.primary} />;
   if (!rows.length) return <Card><Txt muted>{empty}</Txt></Card>;
   const cell = (c: Col, r: any) => (c.render ? c.render(r) : <Txt>{r[c.key] === null || r[c.key] === undefined || r[c.key] === '' ? '-' : String(r[c.key])}</Txt>);
 
-  if (!wide) {
+  const gap = rem(space.md);
+  const tableNeeds = cols.reduce((sum, c) => sum + colMin(c), 0) + gap * (cols.length - 1) + rem(space.lg) * 2;
+  const asTable = !isTouch() && (width ? width >= tableNeeds : wide);
+  const measure = (e: LayoutChangeEvent) => setWidth(Math.floor(e.nativeEvent.layout.width));
+
+  if (!asTable) {
     const primary = cols.find((c) => c.primary) ?? cols[0];
-    return (
-      <View style={styles.cardList}>
-        {rows.map((r, i) => (
-          <Pressable key={r.id ?? r.item_key ?? i} onPress={onPress ? () => onPress(r) : undefined} style={styles.card}>
-            <View style={styles.cardTitle}>{cell(primary, r)}</View>
-            {cols.filter((c) => c !== primary && !c.hideOnPhone).map((c) => (
-              <View key={c.key} style={styles.cardLine}>
-                <Txt muted size={font.sm}>{c.label}</Txt>
-                <View style={styles.cardValue}>{cell(c, r)}</View>
-              </View>
-            ))}
-          </Pressable>
+    // as many card columns as fit (1 on phones, 2 or more on tablets)
+    const perRow = Math.max(1, Math.floor((width + gap) / (rem(size.cardMin) + gap)));
+    const card = (r: any) => (
+      <Pressable onPress={onPress ? () => onPress(r) : undefined} style={styles.card}>
+        <View style={styles.cardTitle}>{cell(primary, r)}</View>
+        {cols.filter((c) => c !== primary && !c.hideOnPhone).map((c) => (
+          <View key={c.key} style={styles.cardLine}>
+            <Txt muted size={font.sm}>{c.label}</Txt>
+            <View style={styles.cardValue}>{cell(c, r)}</View>
+          </View>
         ))}
+      </Pressable>
+    );
+    return (
+      <View onLayout={measure}>
+        <View style={styles.cardGrid}>
+          {rows.map((r, i) => (
+            <View key={r.id ?? r.item_key ?? i} style={[styles.cardCell, { width: `${100 / perRow}%` }]}>{card(r)}</View>
+          ))}
+        </View>
       </View>
     );
   }
+  const cellStyle = (c: Col) => [{ flex: c.flex ?? 1, minWidth: colMin(c) }, c.align === 'right' ? styles.cellEnd : styles.cellStart];
   return (
-    <View style={[styles.card, styles.cardFlush]}>
+    <View onLayout={measure} style={[styles.card, styles.cardFlush]}>
       <View style={[styles.tr, styles.trHead]}>
         {cols.map((c) => (
-          <View key={c.key} style={[{ flex: c.flex ?? 1 }, c.align === 'right' ? styles.cellEnd : styles.cellStart]}>
+          <View key={c.key} style={cellStyle(c)}>
             <Txt bold size={font.sm} color={colors.white}>{c.label}</Txt>
           </View>
         ))}
@@ -182,7 +207,7 @@ export function DataList({ rows, cols, onPress, empty = 'Nothing here yet.' }: {
         <Pressable key={r.id ?? r.item_key ?? i} onPress={onPress ? () => onPress(r) : undefined}
           style={({ hovered }: any) => [styles.tr, { backgroundColor: hovered && onPress ? colors.chip : i % 2 ? colors.rowAlt : colors.white }]}>
           {cols.map((c) => (
-            <View key={c.key} style={[{ flex: c.flex ?? 1 }, c.align === 'right' ? styles.cellEnd : styles.cellStart]}>{cell(c, r)}</View>
+            <View key={c.key} style={cellStyle(c)}>{cell(c, r)}</View>
           ))}
         </Pressable>
       ))}

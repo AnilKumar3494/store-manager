@@ -40,11 +40,14 @@ export const space = { xs: 0.25, sm: 0.5, md: 0.75, lg: 1, xl: 1.5, page: 6 };
 export const radius = { sm: 0.5, md: 0.625, pill: 1.25 };
 /** Fixed component sizes (rem) */
 export const size = {
-  control: 2.5, input: 2.625, sidebar: 14.5, contentMax: 73.75,
+  control: 2.5, input: 2.625, sidebar: 14.5, sidebarSlim: 11.5, contentMax: 73.75,
   statMin: 8.75, statBasis: 9.375, fieldBasis: 13.75, tabIndicator: 0.1875, multiline: 4.5,
+  colMin: 5, cardMin: 16,
 };
 /** Layout switches to sidebar at this width (px) */
 export const BREAKPOINT = rem(48);
+/** Below this width (px) the sidebar is slim, to leave tablets more room */
+export const BREAKPOINT_FULL = rem(64);
 
 /** Shared styles. Components pick from here instead of defining sizes inline. */
 export const styles = StyleSheet.create({
@@ -96,6 +99,9 @@ export const styles = StyleSheet.create({
   cellStart: { alignItems: 'flex-start' },
   cellEnd: { alignItems: 'flex-end' },
   cardList: { gap: rem(space.sm) },
+  // cards side by side: each cell is a share of the row, the spacing is half a gap on every side
+  cardGrid: { flexDirection: 'row', flexWrap: 'wrap', margin: -rem(space.sm) / 2 },
+  cardCell: { padding: rem(space.sm) / 2 },
   cardTitle: { marginBottom: rem(space.xs) },
   cardLine: { flexDirection: 'row', justifyContent: 'space-between', gap: rem(space.md), paddingVertical: rem(0.125) },
   cardValue: { flexShrink: 1, alignItems: 'flex-end' },
@@ -129,6 +135,7 @@ export const styles = StyleSheet.create({
   // app shell
   shellWide: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
   sidebar: { width: rem(size.sidebar), backgroundColor: colors.primaryDark, padding: rem(space.lg), gap: rem(space.xs) },
+  sidebarSlim: { width: rem(size.sidebarSlim), padding: rem(space.md) },
   sidebarSub: { marginBottom: rem(space.lg) },
   sidebarItem: { paddingVertical: rem(0.625), paddingHorizontal: rem(space.md), borderRadius: rem(radius.sm) },
   sidebarItemActive: { backgroundColor: colors.sidebarActive },
