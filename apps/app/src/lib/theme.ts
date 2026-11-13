@@ -84,6 +84,7 @@ export const styles = StyleSheet.create({
   bannerLabel: { fontWeight: '600' },
   // stat
   stat: { flexGrow: 1, flexBasis: rem(size.statBasis), minWidth: rem(size.statMin) },
+  statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md) },
   // chips
   chips: { gap: rem(space.sm) },
   chip: { backgroundColor: colors.chip, paddingHorizontal: rem(0.875), paddingVertical: rem(space.sm), borderRadius: rem(radius.pill) },
