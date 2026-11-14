@@ -8,10 +8,10 @@ import { duration } from '@/lib/productionForm';
 import { Badge, Banner, Btn, DataList, Screen, Txt, dateStr, errText, fmt, type Col } from '@/lib/ui';
 
 const cols: Col[] = [
-  { key: 'batch_no', label: 'Batch', flex: 2, min: 12, primary: true, render: (r) => <Txt bold>{r.batch_no ?? `#${r.id}`} · {r.ganuga_name ?? 'No ganuga'}</Txt> },
+  { key: 'batch_no', label: 'Batch', flex: 2, min: 11, primary: true, render: (r) => <Txt bold>{r.batch_no ?? `#${r.id}`} · {r.ganuga_name ?? 'No ganuga'}</Txt> },
   { key: 'production_date', label: 'Date', min: 5.5, render: (r) => <Txt>{dateStr(r.production_date)}</Txt> },
-  { key: 'material_name', label: 'Material', flex: 2, min: 7 },
-  { key: 'lot_no', label: 'Lot', min: 5, hideOnPhone: true },
+  { key: 'material_name', label: 'Material', flex: 2, min: 6 },
+  { key: 'lot_name', label: 'Lot', flex: 2, min: 8, hideOnPhone: true, render: (r) => <Txt>{r.lot_name ?? r.lot_no ?? '-'}</Txt> },
   { key: 'input_qty_kg', label: 'Input (kg)', min: 5, align: 'right', render: (r) => <Txt>{fmt(r.input_qty_kg, 3)}</Txt> },
   { key: 'oil_litres', label: 'Oil (L)', min: 4.5, align: 'right', render: (r) => <Txt>{fmt(r.oil_litres, 3)}</Txt> },
   { key: 'cake_kg', label: 'Cake (kg)', min: 5, align: 'right', render: (r) => <Txt>{fmt(r.cake_kg, 3)}</Txt> },

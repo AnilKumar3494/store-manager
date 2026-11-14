@@ -5,11 +5,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, font, styles } from '@/lib/theme';
 import { Txt, useTablet, useWide } from '@/lib/ui';
 
-interface NavItem { href: string; label: string; tab?: boolean }
+interface NavItem { href: string; label: string; tab?: boolean; short?: string } // short: the label on the phone tab bar
 
 export const NAV: NavItem[] = [
   { href: '/', label: 'Dashboard', tab: true },
-  { href: '/inward', label: 'Inward', tab: true },
+  { href: '/intake', label: 'Raw material intake', short: 'Intake', tab: true },
   { href: '/stock', label: 'Stock' },
   { href: '/production', label: 'Production', tab: true },
   { href: '/dispatch', label: 'Dispatch', tab: true },
@@ -51,12 +51,12 @@ export default function AppShell() {
     <SafeAreaView style={styles.shellPhone} edges={['top', 'bottom']}>
       <View style={styles.fill}><Slot /></View>
       <View style={styles.tabBar}>
-        {[...tabs, { href: '/more', label: 'More' }].map((t) => {
+        {[...tabs, { href: '/more', label: 'More' } as NavItem].map((t) => {
           const active = t.href === '/more' ? moreActive : isActive(path, t.href);
           return (
             <Pressable key={t.href} onPress={() => router.navigate(t.href as any)}
               style={[styles.tab, active && styles.tabActive]}>
-              <Txt size={font.xs} bold={active} color={active ? colors.primary : colors.muted}>{t.label}</Txt>
+              <Txt size={font.xs} bold={active} color={active ? colors.primary : colors.muted}>{t.short ?? t.label}</Txt>
             </Pressable>
           );
         })}

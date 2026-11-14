@@ -3,7 +3,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { pool } from './db.js';
 import { masterRoutes } from './masters.js';
-import { inwardRoutes } from './inward.js';
+import { intakeRoutes } from './intake.js';
 import { stockRoutes } from './stock.js';
 import { productionRoutes } from './production.js';
 import { reportRoutes } from './reports.js';
@@ -34,7 +34,7 @@ app.setErrorHandler((err: any, _req, reply) => {
 });
 
 masterRoutes(app);
-inwardRoutes(app);
+intakeRoutes(app);
 stockRoutes(app);
 productionRoutes(app);
 reportRoutes(app);

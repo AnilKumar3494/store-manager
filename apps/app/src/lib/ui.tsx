@@ -79,23 +79,25 @@ export function Btn({ label, onPress, kind = 'primary', small, disabled, loading
   );
 }
 
-const tones = {
+export const tones = {
   ok: ['#DDF1E6', colors.ok], warn: ['#FBEBCF', colors.warn], bad: ['#F8DEDB', colors.danger],
   info: ['#E1ECF7', colors.info], neutral: [colors.chip, colors.muted],
 } as const;
 export type Tone = keyof typeof tones;
 
-export function Badge({ label, tone = 'neutral' }: { label: string; tone?: Tone }) {
+/** A small pill. With onPress it can be tapped (a chip). */
+export function Badge({ label, tone = 'neutral', onPress }: { label: string; tone?: Tone; onPress?: () => void }) {
   const [bg, fg] = tones[tone];
-  return (
+  const pill = (
     <View style={[styles.badge, { backgroundColor: bg }]}>
       <Text style={[styles.badgeLabel, { color: fg }]}>{label}</Text>
     </View>
   );
+  return onPress ? <Pressable onPress={onPress}>{pill}</Pressable> : pill;
 }
 
 export const statusTone = (st?: string | null): Tone =>
-  ({ Accepted: 'ok', posted: 'ok', approved: 'ok', Paid: 'ok', Pending: 'warn', pending: 'warn', Unpaid: 'bad',
+  ({ Accepted: 'ok', posted: 'ok', approved: 'ok', Paid: 'ok', 'Needs review': 'warn', Pending: 'warn', pending: 'warn', Unpaid: 'bad',
      Partial: 'warn', Rejected: 'bad', rejected: 'bad', submitted: 'warn' } as Record<string, Tone>)[st ?? ''] ?? 'neutral';
 
 export function Banner({ tone = 'info', children }: { tone?: Tone; children: React.ReactNode }) {

@@ -18,12 +18,18 @@ export type MasterKind = (typeof MASTER_KINDS)[number]['kind'];
 
 export const MATERIAL_TYPES = ['Seed', 'Other material'];
 export const GRADES = ['A', 'B', 'C'];
-export const QUALITY_STATUSES = ['Accepted', 'Pending', 'Rejected'];
+export const QUALITY_STATUSES = ['Accepted', 'Needs review', 'Rejected'];
+
+/**
+ * What the stock ledger stores for rows written by a raw material intake entry.
+ * "inward" is the old name of intake; ledger rows cannot be rewritten, so the stored word stays.
+ */
+export const INTAKE_REF = 'inward';
 
 /** Stock ledger movement names shown in the app. */
 export const MOVE_LABELS: Record<string, string> = {
-  inward: 'Purchase inward',
-  inward_correction: 'Inward correction',
+  inward: 'Raw material intake',
+  inward_correction: 'Intake correction',
   issue: 'Issued to Ganuga',
   issue_correction: 'Issue correction',
   return: 'Returned',
@@ -46,15 +52,23 @@ export const ADJUST_KINDS = [
 const numOrNull = (v: any): number | null =>
   v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v);
 
-/** Net weight of an inward entry: the entered net, else gross - tare, else quantity purchased. */
-export function inwardNet(r: any): number | null {
-  const gross = numOrNull(r?.gross_kg), tare = numOrNull(r?.tare_kg);
-  return numOrNull(r?.net_kg) ?? (gross != null && tare != null ? gross - tare : null) ?? numOrNull(r?.qty_kg);
+/**
+ * The weight of an intake entry that counts for stock and value: the measured weight (net_kg),
+ * or the supplier weight (qty_kg) while nothing has been measured.
+ */
+export function intakeNet(r: any): number | null {
+  return numOrNull(r?.net_kg) ?? numOrNull(r?.qty_kg);
 }
 
-/** Total purchase value = net weight x rate per kg. */
-export function inwardTotal(r: any): number | null {
-  const net = inwardNet(r), rate = numOrNull(r?.rate_per_kg);
+/** Measured weight minus supplier weight. Null until both are entered. */
+export function intakeDiff(r: any): number | null {
+  const measured = numOrNull(r?.net_kg), supplier = numOrNull(r?.qty_kg);
+  return measured != null && supplier != null ? Math.round((measured - supplier) * 1000) / 1000 : null;
+}
+
+/** Total purchase value = stock weight x rate per kg. */
+export function intakeTotal(r: any): number | null {
+  const net = intakeNet(r), rate = numOrNull(r?.rate_per_kg);
   return net != null && rate != null ? Math.round(net * rate * 100) / 100 : null;
 }
 

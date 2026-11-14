@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { MOVE_LABELS } from '@oilstore/shared';
+import { INTAKE_REF, MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { DateRange } from '@/lib/form';
 import { colors, font } from '@/lib/theme';
@@ -17,7 +17,7 @@ const cols: Col[] = [
   { key: 'balance', label: 'Balance', align: 'right', render: (r) => <Txt color={r.balance < 0 ? colors.danger : undefined}>{fmt(r.balance, 3)}</Txt> },
   { key: 'note', label: 'Note', flex: 1.5 },
   { key: 'source', label: 'From', flex: 1.5, render: (r) => (
-    <Txt color={r.ref_table === 'inward' ? colors.primary : undefined}>{r.source || '-'}</Txt>) },
+    <Txt color={r.ref_table === INTAKE_REF ? colors.primary : undefined}>{r.source || '-'}</Txt>) },
   { key: 'ts', label: 'Recorded', flex: 1.5, hideOnPhone: true, render: (r) => <Txt muted size={font.sm}>{dateTime(r.ts)}</Txt> },
 ];
 
@@ -51,7 +51,7 @@ export default function StockLedger() {
         </Card>
       ) : null}
       <DataList rows={error ? [] : data?.rows} cols={cols} empty="No movements in this period."
-        onPress={(r) => { if (r.ref_table === 'inward' && r.ref_id != null) router.navigate(`/inward/${r.ref_id}` as any); }} />
+        onPress={(r) => { if (r.ref_table === INTAKE_REF && r.ref_id != null) router.navigate(`/intake/${r.ref_id}` as any); }} />
     </Screen>
   );
 }

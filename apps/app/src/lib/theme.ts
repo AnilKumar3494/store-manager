@@ -42,7 +42,7 @@ export const radius = { sm: 0.5, md: 0.625, pill: 1.25 };
 export const size = {
   control: 2.5, input: 2.625, sidebar: 14.5, sidebarSlim: 11.5, contentMax: 73.75,
   statMin: 8.75, statBasis: 9.375, fieldBasis: 13.75, tabIndicator: 0.1875, multiline: 4.5,
-  colMin: 5, cardMin: 16,
+  colMin: 5, cardMin: 16, photo: 7,
 };
 /** Layout switches to sidebar at this width (px) */
 export const BREAKPOINT = rem(48);
@@ -93,6 +93,8 @@ export const styles = StyleSheet.create({
   chip: { backgroundColor: colors.chip, paddingHorizontal: rem(0.875), paddingVertical: rem(space.sm), borderRadius: rem(radius.pill) },
   chipActive: { backgroundColor: colors.primary },
   chipLabel: { fontWeight: '600' },
+  // chips used as a form field: they wrap, and line up with the inputs beside them
+  chipField: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.sm), minHeight: rem(size.input), alignItems: 'center' },
   // table / list
   tr: { flexDirection: 'row', alignItems: 'center', paddingVertical: rem(0.6875), paddingHorizontal: rem(space.lg), gap: rem(space.md) },
   trHead: { backgroundColor: colors.primary },
@@ -124,6 +126,14 @@ export const styles = StyleSheet.create({
   formGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md) },
   fieldWide: { flexBasis: '100%' },
   formCard: { gap: rem(space.md) },
+  sectionTitle: { marginTop: rem(space.md) },
+  // photos (invoice pictures)
+  photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md) },
+  photoBox: { width: rem(size.photo), gap: rem(space.xs) },
+  photo: {
+    width: rem(size.photo), height: rem(size.photo), borderRadius: rem(radius.sm),
+    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.chip,
+  },
   // picker fields (date, time, select)
   pickerBox: {
     borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.sm), backgroundColor: colors.white,

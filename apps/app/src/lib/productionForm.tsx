@@ -15,7 +15,7 @@ export const productionFields: FieldDef[] = [
   { key: 'ganuga_id', label: 'Ganuga', type: 'master', master: 'ganuga' },
   { key: 'employee_id', label: 'Employee', type: 'master', master: 'employee' },
   { key: 'bull_id', label: 'Bull', type: 'master', master: 'bull' },
-  { key: 'lot_id', label: 'Source lot (inward)', type: 'select', hint: 'The purchase the material came from. Fills material and grade if empty.' },
+  { key: 'lot_id', label: 'Source lot (intake)', type: 'select', hint: 'The purchase the material came from. Fills material and grade if empty.' },
   { key: 'material_id', label: 'Raw material', type: 'master', master: 'material' },
   { key: 'grade', label: 'Grade', type: 'select', choices: choice(GRADES) },
   { key: 'input_qty_kg', label: 'Input quantity (kg)', type: 'number', hint: 'Taken out of raw material stock' },
@@ -42,12 +42,12 @@ export const duration = (mins: number | null | undefined) =>
 
 /** The input fields, with production time and yields shown live while typing. */
 export function ProductionForm({ values, onChange }: { values: Record<string, any>; onChange: (key: string, v: any) => void }) {
-  const { data: lots } = useQuery({ queryKey: ['inward', '', ''], queryFn: () => api<any[]>('/inward?from=&to=') });
+  const { data: lots } = useQuery({ queryKey: ['intake', '', ''], queryFn: () => api<any[]>('/intake?from=&to=') });
   const fields = productionFields.map((f) => (f.key !== 'lot_id' ? f : {
     ...f,
     choices: (lots ?? []).map((l) => ({
       value: l.id as number,
-      label: [l.lot_no ?? `#${l.id}`, l.material_name, l.grade].filter(Boolean).join(' · '),
+      label: [l.lot_name ?? 'No details', l.lot_no ?? `#${l.id}`].join(' · '),
     })),
   }));
   const change = (key: string, v: any) => {

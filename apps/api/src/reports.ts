@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { yieldPct } from '@oilstore/shared';
 import { pool } from './db.js';
 import { DAY } from './production.js';
+import { LOT_JOINS, LOT_NAME } from './intake.js';
 
 const PERIOD = `($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)`;
 const NEWEST = `ORDER BY ${DAY} DESC, b.id DESC`;
@@ -21,13 +22,13 @@ export function reportRoutes(app: FastifyInstance) {
   app.get('/reports/issues', async (req) => {
     const { rows } = await pool.query(
       `SELECT b.id, ${DAY} AS day, b.batch_no, g.name AS ganuga_name, e.name AS employee_name, bl.name AS bull_name,
-              m.name AS material_name, b.grade, i.lot_no, b.input_qty_kg, b.input_moisture
+              m.name AS material_name, b.grade, i.lot_no, ${LOT_NAME} AS lot_name, b.input_qty_kg, b.input_moisture
          FROM batches b
          LEFT JOIN master_items g ON g.id=b.ganuga_id
          LEFT JOIN master_items e ON e.id=b.employee_id
          LEFT JOIN master_items bl ON bl.id=b.bull_id
          LEFT JOIN master_items m ON m.id=b.material_id
-         LEFT JOIN inward i ON i.id=b.lot_id
+         LEFT JOIN intake i ON i.id=b.lot_id ${LOT_JOINS}
         WHERE ${PERIOD} ${NEWEST}`, period(req.query));
     return { rows, totals: { batches: rows.length, input_kg: sum(rows, 'input_qty_kg') } };
   });

@@ -5,6 +5,7 @@ import type pg from 'pg';
 import { batchMinutes, fgKey, rawKey } from '@oilstore/shared';
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
+import { LOT_JOINS, LOT_NAME } from './intake.js';
 
 const COLS = [
   'production_date', 'ganuga_id', 'employee_id', 'bull_id', 'lot_id', 'material_id', 'grade',
@@ -14,7 +15,7 @@ const COLS = [
 
 const SELECT = `
   SELECT b.*, g.name AS ganuga_name, e.name AS employee_name, bl.name AS bull_name, m.name AS material_name,
-         o.name AS oil_product_name, ck.name AS cake_product_name, i.lot_no
+         o.name AS oil_product_name, ck.name AS cake_product_name, i.lot_no, ${LOT_NAME} AS lot_name
     FROM batches b
     LEFT JOIN master_items g ON g.id=b.ganuga_id
     LEFT JOIN master_items e ON e.id=b.employee_id
@@ -22,7 +23,7 @@ const SELECT = `
     LEFT JOIN master_items m ON m.id=b.material_id
     LEFT JOIN master_items o ON o.id=b.oil_product_id
     LEFT JOIN master_items ck ON ck.id=b.cake_product_id
-    LEFT JOIN inward i ON i.id=b.lot_id`;
+    LEFT JOIN intake i ON i.id=b.lot_id ${LOT_JOINS}`;
 
 // The day a batch belongs to in the date filter: its production date, else the day it was entered
 export const DAY = `COALESCE(b.production_date, (b.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;

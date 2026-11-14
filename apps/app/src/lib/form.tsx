@@ -1,16 +1,16 @@
 // Form building blocks. Nothing here is required or validated: every field may be left empty.
 import React, { useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
-import { styles } from './theme';
+import { colors, styles } from './theme';
 import { DateField, TimeField } from './pickers';
-import { Field, Input } from './ui';
+import { Field, Input, tones, type Tone } from './ui';
 
 export { DateField, TimeField };
 
-export interface Choice { value: string | number; label: string }
+export interface Choice { value: string | number; label: string; tone?: Tone } // tone: the colour of its chip once picked
 
 /** Dropdown using the platform's own picker (Android dialog, iOS wheel, browser <select>). */
 export function SelectField({ label, hint, value, onChange, choices, placeholder = 'Select…' }: {
@@ -27,6 +27,27 @@ export function SelectField({ label, hint, value, onChange, choices, placeholder
     </Picker>
   );
   return <Field label={label} hint={hint}>{web ? picker : <View style={styles.pickerBox}>{picker}</View>}</Field>;
+}
+
+/** One choice out of a few, shown as chips. The picked chip takes its own colour; tapping it again clears it. */
+export function ChipField({ label, hint, value, onChange, choices }: {
+  label?: string; hint?: string; value?: string | number | null; onChange: (v: string | number) => void; choices: Choice[];
+}) {
+  return (
+    <Field label={label} hint={hint}>
+      <View style={styles.chipField}>
+        {choices.map((c) => {
+          const on = String(c.value) === String(value ?? '');
+          return (
+            <Pressable key={String(c.value)} onPress={() => onChange(on ? '' : c.value)}
+              style={[styles.chip, on && { backgroundColor: c.tone ? tones[c.tone][1] : colors.primary }]}>
+              <Text style={[styles.chipLabel, { color: on ? colors.white : colors.text }]}>{c.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </Field>
+  );
 }
 
 export function DateRange({ from, to, onChange }: { from: string; to: string; onChange: (from: string, to: string) => void }) {
@@ -59,8 +80,8 @@ export function MasterSelect({ kind, label, hint, value, onChange }: {
 export interface FieldDef {
   key: string;
   label: string;
-  type?: 'text' | 'number' | 'date' | 'time' | 'select' | 'master' | 'multiline';
-  choices?: Choice[]; // for type 'select'
+  type?: 'text' | 'number' | 'date' | 'time' | 'select' | 'chips' | 'master' | 'multiline';
+  choices?: Choice[]; // for type 'select' and 'chips'
   master?: string;    // for type 'master': which list, e.g. 'supplier'
   hint?: string;
   placeholder?: string;
@@ -78,6 +99,7 @@ export function FormFields({ fields, values, onChange }: {
         if (f.type === 'date') return <DateField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} />;
         if (f.type === 'time') return <TimeField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} />;
         if (f.type === 'master') return <MasterSelect key={f.key} kind={f.master ?? ''} label={f.label} hint={f.hint} value={v} onChange={set} />;
+        if (f.type === 'chips') return <ChipField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} />;
         if (f.type === 'select') return <SelectField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} placeholder={f.placeholder} />;
         return (
           <Input key={f.key} label={f.label} hint={f.hint} value={String(v)} onChangeText={set} placeholder={f.placeholder}

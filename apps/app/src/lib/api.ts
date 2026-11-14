@@ -20,7 +20,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   try {
     res = await fetch(apiBase() + path, {
       method: opts.method ?? (opts.body ? 'POST' : 'GET'),
-      headers: { 'content-type': 'application/json' },
+      headers: opts.body ? { 'content-type': 'application/json' } : undefined, // no body, no content type (the server refuses an empty JSON body)
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     });
   } catch {

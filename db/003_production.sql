@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS batches (
   ganuga_id        int,             -- master_items (ganuga)
   employee_id      int,             -- master_items (employee)
   bull_id          int,             -- master_items (bull)
-  lot_id           int,             -- inward.id the material came from (traceability)
+  lot_id           int,             -- intake.id the material came from (traceability)
   material_id      int,             -- master_items (material)
   grade            text,
   input_qty_kg     numeric(14,3),   -- leaves raw stock

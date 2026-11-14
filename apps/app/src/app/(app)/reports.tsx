@@ -31,7 +31,7 @@ const COLS: Record<string, Col[]> = {
     { key: 'bull_name', label: 'Bull', min: 5, render: named('bull_name') },
     { key: 'material_name', label: 'Material', min: 7, render: named('material_name') },
     { key: 'grade', label: 'Grade', min: 3.5 },
-    { key: 'lot_no', label: 'Lot', min: 5 },
+    { key: 'lot_name', label: 'Lot', min: 8, render: (r) => <Txt>{r.lot_name ?? r.lot_no ?? '-'}</Txt> },
     { key: 'input_qty_kg', label: 'Input (kg)', min: 5, align: 'right', render: qty('input_qty_kg') },
     { key: 'input_moisture', label: 'Moisture %', min: 5.5, align: 'right', render: (r) => <Txt>{fmt(r.input_moisture)}</Txt> },
   ],

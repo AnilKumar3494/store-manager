@@ -49,7 +49,7 @@ export default function ProductionDetail() {
       subtitle={`Produced ${dateStr(data.production_date)} · entered ${dateTime(data.created_at)}`} actions={back}>
       <View style={styles.screenActions}>
         <Badge label={posted ? 'In stock' : 'Not in stock'} tone={posted ? 'ok' : 'neutral'} />
-        <Badge label={data.lot_no ? `From ${data.lot_no}` : 'No lot linked'} tone="neutral" />
+        <Badge label={data.lot_no ? `From ${data.lot_name ?? data.lot_no}` : 'No lot linked'} tone="neutral" />
       </View>
 
       {error ? <Banner tone="bad">{error}</Banner> : null}
