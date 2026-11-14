@@ -25,7 +25,7 @@ const SELECT = `
     LEFT JOIN inward i ON i.id=b.lot_id`;
 
 // The day a batch belongs to in the date filter: its production date, else the day it was entered
-const DAY = `COALESCE(b.production_date, (b.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
+export const DAY = `COALESCE(b.production_date, (b.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
 
 const NUMBERS: Record<string, string> = {
   input_qty_kg: 'Input quantity', input_moisture: 'Input moisture', oil_litres: 'Oil output',

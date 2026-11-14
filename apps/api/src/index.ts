@@ -6,6 +6,7 @@ import { masterRoutes } from './masters.js';
 import { inwardRoutes } from './inward.js';
 import { stockRoutes } from './stock.js';
 import { productionRoutes } from './production.js';
+import { reportRoutes } from './reports.js';
 import { InsufficientStock } from './ledger.js';
 
 const app = Fastify({ logger: true });
@@ -36,5 +37,6 @@ masterRoutes(app);
 inwardRoutes(app);
 stockRoutes(app);
 productionRoutes(app);
+reportRoutes(app);
 
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });
