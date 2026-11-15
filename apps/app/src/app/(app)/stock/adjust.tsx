@@ -1,38 +1,93 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ADJUST_KINDS, MOVE_LABELS } from '@oilstore/shared';
+import { ADJUST_KINDS, ADJUST_REASONS, MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
-import { FormFields, useValues, type FieldDef } from '@/lib/form';
+import { FormFields, useValues, type Choice, type FieldDef } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
-import { Banner, Btn, Card, Screen, Txt, errText, fmt, today } from '@/lib/ui';
+import { Banner, Btn, Card, Screen, Txt, errText, fmt, today, type Tone } from '@/lib/ui';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 
+const GROUPS: Choice[] = [
+  { value: 'raw', label: 'Raw materials' },
+  { value: 'fg', label: 'Finished goods' },
+];
+const KIND_TONES: Record<string, Tone> = { damage: 'bad', add: 'ok' };
+const KINDS: Choice[] = ADJUST_KINDS.map((k) => ({ ...k, tone: KIND_TONES[k.value] }));
+const REASONS: Choice[] = ADJUST_REASONS.map((r) => ({ value: r, label: r }));
+
+const groupOf = (itemKey?: string) => (!itemKey ? 'raw' : itemKey.startsWith('raw:') ? 'raw' : 'fg');
+
 export default function StockAdjust() {
-  const params = useLocalSearchParams<{ item_key?: string }>();
+  const params = useLocalSearchParams<{ item_key?: string; lot_id?: string }>();
   const qc = useQueryClient();
   const { data: stock } = useQuery({ queryKey: ['stock'], queryFn: () => api<any[]>('/stock'), staleTime: 0 });
-  const [v, set] = useValues<Record<string, any>>({ item_key: params.item_key ?? '', kind: 'damage', qty: '', date: today(), reason: '' });
+  const [v, set, setAll] = useValues<Record<string, any>>({
+    group: groupOf(params.item_key), item_key: params.item_key ?? '', lot_id: params.lot_id ?? '',
+    kind: 'damage', qty: '', date: today(), reason: '', note: '',
+  });
   const [error, setError] = useState('');
   const [done, setDone] = useState<{ tone: 'ok' | 'info'; text: string } | null>(null);
   const [short, setShort] = useState<any>(null); // the 409 body when stock would go below zero
 
   const item = stock?.find((i) => i.item_key === v.item_key);
   const unit = item?.unit ?? '';
+  const lots: any[] = item?.lots ?? [];
+  const lot = lots.find((l) => String(l.lot_id) === String(v.lot_id));
+
+  // The lot picks itself: the oldest one that still holds stock (the only one, when there is just one)
+  const firstLot = (itemKey: string) => stock?.find((i) => i.item_key === itemKey)?.lots?.[0]?.lot_id ?? '';
+  const lotPicked = useRef(!!params.lot_id || !params.item_key);
+  useEffect(() => {
+    if (lotPicked.current || !stock) return;
+    lotPicked.current = true;
+    set('lot_id', firstLot(params.item_key ?? ''));
+  }, [stock]);
+
+  const change = (k: string, x: any) => {
+    setShort(null);
+    if (k === 'item_key') { setAll((p) => ({ ...p, item_key: x, lot_id: firstLot(x), group: x ? groupOf(x) : p.group })); return; }
+    // another group: the item picked from the old one no longer fits
+    if (k === 'group') { setAll((p) => ({ ...p, group: x, ...(x && p.item_key && groupOf(p.item_key) !== x ? { item_key: '', lot_id: '' } : {}) })); return; }
+    if (k === 'kind' && x === 'count') { setAll((p) => ({ ...p, kind: x, reason: p.reason || 'Count difference' })); return; }
+    set(k, x);
+  };
+
+  const count = v.kind === 'count';
+  const held = lot ? lot.balance : item?.balance; // what the system holds of the thing being counted
+  const typed = String(v.qty).trim() === '' ? NaN : Number(v.qty);
+  let qtyHint = v.kind ? 'Enter the quantity without a sign' : 'No kind chosen: use a minus sign to remove stock';
+  if (count) {
+    qtyHint = held == null ? 'Type what you counted; the difference is worked out for you'
+      : `System has ${fmt(held, 3)} ${unit}${lot ? ' in this lot' : ''}.`
+        + (Number.isFinite(typed) ? ` Difference to be saved: ${signed(Math.round((typed - held) * 1000) / 1000)} ${unit}` : ' Type what you counted.');
+  }
+
   const fields: FieldDef[] = [
+    { key: 'group', label: 'Show', type: 'chips', choices: GROUPS },
     { key: 'item_key', label: 'Item', type: 'select',
-      choices: (stock ?? []).map((i) => ({ value: i.item_key, label: `${i.name} (${fmt(i.balance, 3)} ${i.unit})` })) },
-    { key: 'kind', label: 'Kind', type: 'select', choices: ADJUST_KINDS, placeholder: 'As typed (+ or -)' },
-    { key: 'qty', label: `Quantity${unit ? ` (${unit})` : ''}`, type: 'number',
-      hint: v.kind ? 'Enter the quantity without a sign' : 'No kind chosen: use a minus sign to remove stock' },
+      choices: (stock ?? []).filter((i) => !v.group || i.group === v.group)
+        .map((i) => ({ value: i.item_key, label: `${i.name} (${fmt(i.balance, 3)} ${i.unit})` })) },
+    // a list, not a dropdown: lot names are long, and the quantity left must stay visible on a phone
+    ...(lots.length ? [{ key: 'lot_id', label: 'Lot', type: 'list' as const,
+      hint: 'The oldest lot is picked for you. Tap another to change it; tap the picked one again for the whole item (no lot).',
+      choices: lots.map((l) => ({ value: l.lot_id, label: l.short_name, detail: `${fmt(l.balance, 3)} ${unit}`.trim() })) }] : []),
+    { key: 'kind', label: 'Kind', type: 'chips', choices: KINDS },
+    { key: 'qty', label: `${count ? 'Counted quantity' : 'Quantity'}${unit ? ` (${unit})` : ''}`, type: 'number', hint: qtyHint },
     { key: 'date', label: 'Date', type: 'date', hint: 'Empty = today' },
-    { key: 'reason', label: 'Reason', type: 'multiline' },
+    { key: 'reason', label: 'Reason', type: 'chips', choices: REASONS },
+    { key: 'note', label: 'Note', type: 'multiline' },
   ];
 
   const save = useMutation({
-    mutationFn: (override: boolean) => api('/stock/adjust', { body: { ...v, override } }),
+    mutationFn: (override: boolean) => api('/stock/adjust', {
+      body: {
+        item_key: v.item_key, lot_id: lot ? lot.lot_id : '', kind: v.kind, qty: v.qty, date: v.date,
+        reason: [v.reason, String(v.note).trim()].filter(Boolean).join(': '), override,
+      },
+    }),
     onSuccess: (res) => {
       if (!res.saved) { setDone({ tone: 'info', text: res.message }); return; }
       qc.invalidateQueries({ queryKey: ['stock'] });
@@ -42,7 +97,7 @@ export default function StockAdjust() {
         text: `Saved: ${MOVE_LABELS[res.row.move_type] ?? res.row.move_type}, ${name} ${signed(res.row.qty_delta)} ${unit}. `
           + `Stock is now ${fmt(res.balance, 3)} ${unit}.${res.override ? ' Saved below zero by your confirmation.' : ''}`,
       });
-      set('qty', ''); set('reason', '');
+      setAll((p) => ({ ...p, qty: '', reason: '', note: '' }));
     },
     onError: (e: any) => (e?.data?.code === 'INSUFFICIENT_STOCK' ? setShort(e.data) : setError(errText(e))),
   });
@@ -66,7 +121,7 @@ export default function StockAdjust() {
         </Banner>
       ) : null}
       <Card style={styles.formCard}>
-        <FormFields fields={fields} values={v} onChange={(k, x) => { setShort(null); set(k, x); }} />
+        <FormFields fields={fields} values={v} onChange={change} />
         <View style={styles.screenActions}>
           <Btn label="Save" loading={save.isPending} onPress={() => submit(false)} />
           {v.item_key ? (

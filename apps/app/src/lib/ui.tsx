@@ -155,9 +155,11 @@ const colMin = (c: Col) => rem(c.min ?? size.colMin * (c.flex ?? 1));
 /**
  * Cards on phones and tablets (any touch screen), in as many columns as fit.
  * A table only on a mouse-driven screen, and only when the list has room for every column.
+ * `detail` may return something to show under a row (inside its card), e.g. while the row is opened; null = nothing.
  */
-export function DataList({ rows, cols, onPress, empty = 'Nothing here yet.' }: {
-  rows: any[] | undefined; cols: Col[]; onPress?: (row: any) => void; empty?: string;
+export function DataList({ rows, cols, onPress, detail, empty = 'Nothing here yet.' }: {
+  rows: any[] | undefined; cols: Col[]; onPress?: (row: any) => void; detail?: (row: any) => React.ReactNode;
+  empty?: string;
 }) {
   const wide = useWide();
   const [width, setWidth] = React.useState(0);
@@ -174,17 +176,21 @@ export function DataList({ rows, cols, onPress, empty = 'Nothing here yet.' }: {
     const primary = cols.find((c) => c.primary) ?? cols[0];
     // as many card columns as fit (1 on phones, 2 or more on tablets)
     const perRow = Math.max(1, Math.floor((width + gap) / (rem(size.cardMin) + gap)));
-    const card = (r: any) => (
-      <Pressable onPress={onPress ? () => onPress(r) : undefined} style={styles.card}>
-        <View style={styles.cardTitle}>{cell(primary, r)}</View>
-        {cols.filter((c) => c !== primary && !c.hideOnPhone).map((c) => (
-          <View key={c.key} style={styles.cardLine}>
-            <Txt muted size={font.sm}>{c.label}</Txt>
-            <View style={styles.cardValue}>{cell(c, r)}</View>
-          </View>
-        ))}
-      </Pressable>
-    );
+    const card = (r: any) => {
+      const more = detail?.(r);
+      return (
+        <Pressable onPress={onPress ? () => onPress(r) : undefined} style={styles.card}>
+          <View style={styles.cardTitle}>{cell(primary, r)}</View>
+          {cols.filter((c) => c !== primary && !c.hideOnPhone).map((c) => (
+            <View key={c.key} style={styles.cardLine}>
+              <Txt muted size={font.sm}>{c.label}</Txt>
+              <View style={styles.cardValue}>{cell(c, r)}</View>
+            </View>
+          ))}
+          {more ? <View style={styles.cardDetail}>{more}</View> : null}
+        </Pressable>
+      );
+    };
     return (
       <View onLayout={measure}>
         <View style={styles.cardGrid}>
@@ -205,14 +211,20 @@ export function DataList({ rows, cols, onPress, empty = 'Nothing here yet.' }: {
           </View>
         ))}
       </View>
-      {rows.map((r, i) => (
-        <Pressable key={r.id ?? r.item_key ?? i} onPress={onPress ? () => onPress(r) : undefined}
-          style={({ hovered }: any) => [styles.tr, { backgroundColor: hovered && onPress ? colors.chip : i % 2 ? colors.rowAlt : colors.white }]}>
-          {cols.map((c) => (
-            <View key={c.key} style={cellStyle(c)}>{cell(c, r)}</View>
-          ))}
-        </Pressable>
-      ))}
+      {rows.map((r, i) => {
+        const more = detail?.(r);
+        return (
+          <React.Fragment key={r.id ?? r.item_key ?? i}>
+            <Pressable onPress={onPress ? () => onPress(r) : undefined}
+              style={({ hovered }: any) => [styles.tr, { backgroundColor: hovered && onPress ? colors.chip : i % 2 ? colors.rowAlt : colors.white }]}>
+              {cols.map((c) => (
+                <View key={c.key} style={cellStyle(c)}>{cell(c, r)}</View>
+              ))}
+            </Pressable>
+            {more ? <View style={styles.trDetail}>{more}</View> : null}
+          </React.Fragment>
+        );
+      })}
     </View>
   );
 }

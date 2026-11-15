@@ -10,7 +10,8 @@ import { Field, Input, tones, type Tone } from './ui';
 
 export { DateField, TimeField };
 
-export interface Choice { value: string | number; label: string; tone?: Tone } // tone: the colour of its chip once picked
+// tone: the colour of its chip once picked. detail: shown at the right of its line in a 'list' field (e.g. a quantity)
+export interface Choice { value: string | number; label: string; tone?: Tone; detail?: string }
 
 /** Dropdown using the platform's own picker (Android dialog, iOS wheel, browser <select>). */
 export function SelectField({ label, hint, value, onChange, choices, placeholder = 'Select…' }: {
@@ -50,6 +51,31 @@ export function ChipField({ label, hint, value, onChange, choices }: {
   );
 }
 
+/**
+ * One choice out of a few, each on its own full line: the name wraps instead of being cut off, and
+ * `detail` stays visible at the right. For choices too long for a dropdown. Tapping the picked line clears it.
+ */
+export function ListField({ label, hint, value, onChange, choices }: {
+  label?: string; hint?: string; value?: string | number | null; onChange: (v: string | number) => void; choices: Choice[];
+}) {
+  return (
+    <Field label={label} hint={hint} wide>
+      <View style={styles.pickList}>
+        {choices.map((c) => {
+          const on = String(c.value) === String(value ?? '');
+          return (
+            <Pressable key={String(c.value)} onPress={() => onChange(on ? '' : c.value)}
+              style={[styles.pickLine, on && styles.pickLineOn]}>
+              <Text style={[styles.text, styles.pickName, on && styles.pickOn]}>{c.label}</Text>
+              {c.detail ? <Text style={[styles.text, styles.pickOn]}>{c.detail}</Text> : null}
+            </Pressable>
+          );
+        })}
+      </View>
+    </Field>
+  );
+}
+
 export function DateRange({ from, to, onChange }: { from: string; to: string; onChange: (from: string, to: string) => void }) {
   return (
     <View style={styles.dateRange}>
@@ -80,8 +106,8 @@ export function MasterSelect({ kind, label, hint, value, onChange }: {
 export interface FieldDef {
   key: string;
   label: string;
-  type?: 'text' | 'number' | 'date' | 'time' | 'select' | 'chips' | 'master' | 'multiline';
-  choices?: Choice[]; // for type 'select' and 'chips'
+  type?: 'text' | 'number' | 'date' | 'time' | 'select' | 'chips' | 'list' | 'master' | 'multiline';
+  choices?: Choice[]; // for type 'select', 'chips' and 'list'
   master?: string;    // for type 'master': which list, e.g. 'supplier'
   hint?: string;
   placeholder?: string;
@@ -100,6 +126,7 @@ export function FormFields({ fields, values, onChange }: {
         if (f.type === 'time') return <TimeField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} />;
         if (f.type === 'master') return <MasterSelect key={f.key} kind={f.master ?? ''} label={f.label} hint={f.hint} value={v} onChange={set} />;
         if (f.type === 'chips') return <ChipField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} />;
+        if (f.type === 'list') return <ListField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} />;
         if (f.type === 'select') return <SelectField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} placeholder={f.placeholder} />;
         return (
           <Input key={f.key} label={f.label} hint={f.hint} value={String(v)} onChangeText={set} placeholder={f.placeholder}

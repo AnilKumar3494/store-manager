@@ -7,12 +7,13 @@ import { Txt, useTablet, useWide } from '@/lib/ui';
 
 interface NavItem { href: string; label: string; tab?: boolean; short?: string } // short: the label on the phone tab bar
 
+// Phone tab bar (store manager): Intake, Stock, Production, then More with everything else.
 export const NAV: NavItem[] = [
-  { href: '/', label: 'Dashboard', tab: true },
+  { href: '/', label: 'Dashboard' },
   { href: '/intake', label: 'Raw material intake', short: 'Intake', tab: true },
-  { href: '/stock', label: 'Stock' },
+  { href: '/stock', label: 'Stock', tab: true },
   { href: '/production', label: 'Production', tab: true },
-  { href: '/dispatch', label: 'Dispatch', tab: true },
+  { href: '/dispatch', label: 'Dispatch' },
   { href: '/closing', label: 'Daily closing' },
   { href: '/reports', label: 'Reports' },
   { href: '/masters', label: 'Master data' },

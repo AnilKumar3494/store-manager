@@ -9,6 +9,39 @@ import { LOT_JOINS, LOT_NAME } from './intake.js';
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const isBlank = (v: any) => v === null || v === undefined || String(v).trim() === '';
 
+// A lot's name without its material: "Grade A · 7 Nov 2026 · Sri Lakshmi Traders"
+const LOT_SHORT = `NULLIF(concat_ws(' · ', 'Grade ' || i.grade, to_char(i.purchase_date, 'FMDD Mon YYYY'), ls.name), '')`;
+
+/**
+ * What is left of each intake lot, per item: the sum of the ledger rows that carry the lot
+ * (its intake, the batches that named it as source lot, adjustments made against it).
+ * Only lots whose balance is not zero, oldest first. Grade and supplier are the lot's own.
+ */
+async function stockLots(db: Db = pool) {
+  const r = await db.query(
+    `SELECT l.item_key, l.lot_id, SUM(l.qty_delta) AS balance,
+            COALESCE(SUM(l.qty_delta) FILTER (WHERE l.ref_table = $1), 0) AS received,
+            i.lot_no, i.grade, ls.name AS supplier_name, ${LOT_NAME} AS lot_name, ${LOT_SHORT} AS short_name
+       FROM stock_ledger l
+       LEFT JOIN intake i ON i.id = l.lot_id ${LOT_JOINS}
+      WHERE l.lot_id IS NOT NULL
+      GROUP BY l.item_key, l.lot_id, i.id, lm.name, ls.name
+     HAVING SUM(l.qty_delta) <> 0
+      ORDER BY COALESCE(i.purchase_date, (i.created_at AT TIME ZONE 'Asia/Kolkata')::date) NULLS LAST, l.lot_id`,
+    [INTAKE_REF]);
+  return r.rows.map((x) => ({
+    item_key: x.item_key as string,
+    lot_id: x.lot_id as number,
+    lot_no: x.lot_no as string | null,
+    lot_name: x.lot_name as string | null,
+    short_name: (x.short_name ?? x.lot_no ?? `Lot #${x.lot_id}`) as string,
+    grade: x.grade as string | null,
+    supplier_name: x.supplier_name as string | null,
+    received: Number(x.received), // what its intake entry put into stock
+    balance: Number(x.balance),   // what is left of it
+  }));
+}
+
 /**
  * Every raw material and product with its closing balance.
  * Shown: active master items (even at zero), inactive ones that still hold stock,
@@ -26,11 +59,15 @@ async function stockItems(db: Db = pool) {
      WHERE (m.id IS NOT NULL AND (m.active OR COALESCE(bal.b, 0) <> 0))
         OR (m.id IS NULL AND bal.b <> 0)
      ORDER BY (COALESCE(m.item_key, bal.item_key) LIKE 'raw:%') DESC, m.name NULLS LAST, 1`);
+  const lots = await stockLots(db);
   return r.rows.map((x) => {
     const known = x.id != null;
     const min = isBlank(x.data?.min_stock) || !Number.isFinite(Number(x.data.min_stock)) ? null : Number(x.data.min_stock);
     const balance = Number(x.balance);
+    const own = lots.filter((l) => l.item_key === x.item_key).map(({ item_key, ...l }) => l);
     return {
+      lots: own, // the intake lots that still hold some of this item, oldest first
+      unassigned: round3(balance - own.reduce((s, l) => s + l.balance, 0)), // stock not tied to any lot
       item_key: x.item_key as string,
       group: String(x.item_key).startsWith('raw:') ? 'raw' : 'fg',
       id: x.id as number | null,
@@ -52,7 +89,8 @@ function sourceOf(r: any): string {
   if (r.ref_table === INTAKE_REF) return `Intake: ${r.lot_name ?? r.lot_no ?? `#${r.ref_id}`}`;
   if (r.ref_table === 'batches') return `Production ${r.note ?? `#${r.ref_id}`}`; // the note holds the batch number
   if (r.ref_table) return `${REF_LABELS[r.ref_table] ?? r.ref_table}${r.ref_id != null ? ` #${r.ref_id}` : ''}`;
-  if (r.move_type === 'adjust' || r.move_type === 'damage') return 'Stock adjustment';
+  // an adjustment made against a lot says which one
+  if (r.move_type === 'adjust' || r.move_type === 'damage') return `Stock adjustment${r.lot_name ? `: ${r.lot_name}` : ''}`;
   return '';
 }
 
@@ -66,10 +104,10 @@ export function stockRoutes(app: FastifyInstance) {
     const key = item_key ?? '';
     const r = await pool.query(
       `SELECT * FROM (
-         SELECT l.id, l.ts, l.entry_date, l.move_type, l.qty_delta, l.note, l.ref_table, l.ref_id, i.lot_no, ${LOT_NAME} AS lot_name,
+         SELECT l.id, l.ts, l.entry_date, l.move_type, l.qty_delta, l.note, l.ref_table, l.ref_id, l.lot_id, i.lot_no, ${LOT_NAME} AS lot_name,
                 SUM(l.qty_delta) OVER (ORDER BY l.entry_date, l.id) AS balance
            FROM stock_ledger l
-           LEFT JOIN intake i ON l.ref_table='${INTAKE_REF}' AND i.id=l.ref_id ${LOT_JOINS}
+           LEFT JOIN intake i ON i.id = COALESCE(l.lot_id, CASE WHEN l.ref_table='${INTAKE_REF}' THEN l.ref_id END) ${LOT_JOINS}
           WHERE l.item_key=$1) x
         WHERE ($2::date IS NULL OR entry_date >= $2) AND ($3::date IS NULL OR entry_date <= $3)
         ORDER BY entry_date DESC, id DESC LIMIT 1000`,
@@ -83,7 +121,8 @@ export function stockRoutes(app: FastifyInstance) {
     );
     const item = (await stockItems()).find((i) => i.item_key === key)
       ?? { item_key: key, group: key.startsWith('raw:') ? 'raw' : 'fg', id: null, name: key ? `Unknown item (${key})` : 'No item',
-           unit: '', balance: await balanceOf(pool, key), min_stock: null, low: false, active: null, known: false };
+           unit: '', balance: await balanceOf(pool, key), min_stock: null, low: false, active: null, known: false,
+           lots: [], unassigned: 0 };
     return {
       item,
       opening: Number(t.rows[0].opening), // balance before `from` (0 when there is no from date)
@@ -93,7 +132,9 @@ export function stockRoutes(app: FastifyInstance) {
   });
 
   // One adjustment = one ledger row. Nothing is required: with no item or no quantity nothing is saved.
-  // kind: add (+qty, adjust) | remove (-qty, adjust) | damage (-qty, damage) | empty (quantity as typed, adjust).
+  // kind: add (+qty, adjust) | remove (-qty, adjust) | damage (-qty, damage) | empty (quantity as typed, adjust)
+  //     | count (qty is what was counted; the row is the difference from what the system holds, adjust).
+  // lot_id (optional) ties the row to an intake lot, so the lot breakdown stays right; a count then counts that lot.
   // Taking stock below zero is refused (409 INSUFFICIENT_STOCK) unless override: true; audit-logged.
   app.post('/stock/adjust', async (req, reply) => {
     const b = (req.body ?? {}) as any;
@@ -101,17 +142,34 @@ export function stockRoutes(app: FastifyInstance) {
     if (!isBlank(b.qty) && !Number.isFinite(Number(b.qty))) {
       return reply.code(400).send({ error: `Quantity is not a number: "${b.qty}"` });
     }
+    if (!isBlank(b.lot_id) && !Number.isInteger(Number(b.lot_id))) {
+      return reply.code(400).send({ error: `Lot is not a lot: "${b.lot_id}"` });
+    }
+    const lotId = isBlank(b.lot_id) ? null : Number(b.lot_id);
+    const count = b.kind === 'count';
     let qty = isBlank(b.qty) ? 0 : round3(Number(b.qty));
     if (b.kind === 'add') qty = Math.abs(qty);
     if (b.kind === 'remove' || b.kind === 'damage') qty = -Math.abs(qty);
-    if (isBlank(b.item_key) || !qty) {
+    // a count of 0 is a real count; only an empty one is nothing
+    if (isBlank(b.item_key) || (count ? isBlank(b.qty) : !qty)) {
       return { saved: false, message: 'Nothing saved: pick an item and enter a quantity.' };
     }
+    const itemKey = String(b.item_key);
     const moveType = b.kind === 'damage' ? 'damage' : 'adjust';
     try {
       return await tx(async (c) => {
+        let counted: number | null = null;
+        if (count) {
+          // same lock postLedger takes, so the stock cannot move between reading it and writing the difference
+          await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [itemKey]);
+          const held = lotId == null ? await balanceOf(c, itemKey) : Number((await c.query(
+            `SELECT COALESCE(SUM(qty_delta),0) AS b FROM stock_ledger WHERE item_key=$1 AND lot_id=$2`, [itemKey, lotId])).rows[0].b);
+          counted = qty;
+          qty = round3(counted - held);
+          if (!qty) return { saved: false, message: 'Nothing saved: the count matches the stock.' };
+        }
         const row = await postLedger(c, {
-          itemKey: String(b.item_key), qty, moveType,
+          itemKey, qty, moveType, lotId,
           note: isBlank(b.reason) ? null : String(b.reason), entryDate: isBlank(b.date) ? null : b.date,
         }, override);
         const after = await balanceOf(c, row.item_key);
@@ -119,7 +177,7 @@ export function stockRoutes(app: FastifyInstance) {
         // "(override)" only when the override was what let it through
         const forced = override && after < 0;
         await audit(c, undefined, forced ? `${moveType} (override)` : moveType, 'stock_ledger', row.id,
-          { balance: before }, { ...row, balance: after });
+          { balance: before }, { ...row, balance: after, ...(count ? { counted } : {}) });
         return { saved: true, row, balance_before: before, balance: after, override: forced };
       });
     } catch (e: any) {

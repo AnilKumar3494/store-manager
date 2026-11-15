@@ -26,6 +26,7 @@ export const colors = {
   border: '#DCE2D8',
   chip: '#E6EDE7',
   rowAlt: '#F8FAF6',
+  detail: '#F1F6F2',
   white: '#FFFFFF',
   placeholder: '#9AA59D',
   sidebarMuted: '#B9D3C7',
@@ -42,7 +43,7 @@ export const radius = { sm: 0.5, md: 0.625, pill: 1.25 };
 export const size = {
   control: 2.5, input: 2.625, sidebar: 14.5, sidebarSlim: 11.5, contentMax: 73.75,
   statMin: 8.75, statBasis: 9.375, fieldBasis: 13.75, tabIndicator: 0.1875, multiline: 4.5,
-  colMin: 5, cardMin: 16, photo: 7,
+  colMin: 5, cardMin: 16, photo: 7, detailName: 8, detailNameLong: 16,
 };
 /** Layout switches to sidebar at this width (px) */
 export const BREAKPOINT = rem(48);
@@ -108,6 +109,32 @@ export const styles = StyleSheet.create({
   cardLine: { flexDirection: 'row', justifyContent: 'space-between', gap: rem(space.md), paddingVertical: rem(0.125) },
   cardValue: { flexShrink: 1, alignItems: 'flex-end' },
   loader: { margin: rem(space.xl) },
+  // what opens under a row: in the table a tinted band, in a card a section below a line
+  trDetail: {
+    paddingVertical: rem(space.md), paddingHorizontal: rem(space.xl), gap: rem(space.sm),
+    backgroundColor: colors.detail, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border,
+  },
+  cardDetail: { marginTop: rem(space.sm), paddingTop: rem(space.sm), gap: rem(space.sm), borderTopWidth: 1, borderColor: colors.border },
+  // one line of a breakdown: name on the left, quantity (and a small button) on the right.
+  // The line wraps: when the name and the value do not fit side by side (phones), the value drops to
+  // its own row, at the right. detailNameLong is for long names followed by a quantity and a button.
+  detailLine: {
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: rem(space.md), rowGap: rem(space.xs),
+    paddingVertical: rem(space.sm), borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+  },
+  detailName: { flexGrow: 1, flexShrink: 1, flexBasis: rem(size.detailName) },
+  detailNameLong: { flexBasis: rem(size.detailNameLong) },
+  detailValue: { flexDirection: 'row', alignItems: 'center', gap: rem(space.md), marginLeft: 'auto' },
+  // a list to pick one line from (form field type 'list')
+  pickList: { gap: rem(space.xs) },
+  pickLine: {
+    flexDirection: 'row', alignItems: 'center', gap: rem(space.md), minHeight: rem(size.input),
+    paddingVertical: rem(space.sm), paddingHorizontal: rem(space.md),
+    borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.sm), backgroundColor: colors.white,
+  },
+  pickLineOn: { borderColor: colors.primary, backgroundColor: colors.chip },
+  pickName: { flex: 1 },
+  pickOn: { fontWeight: '700' },
   // key / value
   kv: {
     flexDirection: 'row', justifyContent: 'space-between', gap: rem(space.md), paddingVertical: rem(0.3125),

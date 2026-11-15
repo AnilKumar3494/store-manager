@@ -42,12 +42,19 @@ export const MOVE_LABELS: Record<string, string> = {
   opening: 'Opening stock',
 };
 
-/** Kinds of stock adjustment. add puts stock in; remove and damage take it out. */
+/**
+ * Kinds of stock adjustment shown on the form. damage takes stock out; count = the user types what
+ * they counted and the system works out the difference; add puts stock in.
+ * (The API also still accepts 'remove', and no kind at all = the quantity as typed, with its sign.)
+ */
 export const ADJUST_KINDS = [
-  { value: 'add', label: 'Add stock (+)' },
-  { value: 'remove', label: 'Remove stock (-)' },
-  { value: 'damage', label: 'Damage (-)' },
+  { value: 'damage', label: 'Damage' },
+  { value: 'count', label: 'Stock count' },
+  { value: 'add', label: 'Add stock' },
 ];
+
+/** Usual reasons for a stock adjustment, offered as chips. Free text is still possible. */
+export const ADJUST_REASONS = ['Spillage', 'Wet / moisture', 'Pests', 'Leak', 'Spoiled', 'Count difference'];
 
 const numOrNull = (v: any): number | null =>
   v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v);
