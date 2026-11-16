@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useValues } from '@/lib/form';
-import { ProductionForm, productionValues } from '@/lib/productionForm';
+import { ProductionForm, batchBody, productionValues } from '@/lib/productionForm';
 import { colors, styles } from '@/lib/theme';
 import { Banner, Btn, Card, Screen, Txt, errText, today } from '@/lib/ui';
 
@@ -14,7 +14,7 @@ export default function ProductionNew() {
   const [error, setError] = useState('');
   const [short, setShort] = useState(''); // set when the save was refused because stock would go below zero
   const save = useMutation({
-    mutationFn: (override: boolean) => api('/production', { body: { ...v, override } }),
+    mutationFn: (override: boolean) => api('/production', { body: { ...batchBody(v), override } }),
     onSuccess: (rec) => {
       qc.invalidateQueries({ queryKey: ['production'] });
       qc.invalidateQueries({ queryKey: ['stock'] });

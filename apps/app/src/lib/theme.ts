@@ -152,6 +152,11 @@ export const styles = StyleSheet.create({
   // form
   formGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md) },
   fieldWide: { flexBasis: '100%' },
+  // two fields kept together: a row of four breaks into two rows of two, never three and one
+  formPair: {
+    flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md), flexGrow: 1, flexShrink: 1,
+    flexBasis: rem(size.fieldBasis * 2 + space.md), maxWidth: '100%',
+  },
   formCard: { gap: rem(space.md) },
   sectionTitle: { marginTop: rem(space.md) },
   // photos (invoice pictures)
@@ -169,6 +174,8 @@ export const styles = StyleSheet.create({
   pickerPad: { paddingHorizontal: rem(space.md) },
   pickerNative: { color: colors.text },
   pickerActions: { flexDirection: 'row', gap: rem(space.sm), justifyContent: 'flex-end' },
+  // a time field with its "Now" button beside it
+  pickerRow: { flexDirection: 'row', alignItems: 'center', gap: rem(space.sm) },
   // app shell
   shellWide: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
   sidebar: { width: rem(size.sidebar), backgroundColor: colors.primaryDark, padding: rem(space.lg), gap: rem(space.xs) },

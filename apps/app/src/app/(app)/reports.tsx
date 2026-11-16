@@ -6,7 +6,7 @@ import { api } from '@/lib/api';
 import { DateRange } from '@/lib/form';
 import { duration } from '@/lib/productionForm';
 import { styles } from '@/lib/theme';
-import { Banner, Chips, DataList, Screen, Stat, Txt, dateStr, errText, fmt, type Col } from '@/lib/ui';
+import { Banner, BatchName, Chips, DataList, Screen, Stat, Txt, errText, fmt, type Col } from '@/lib/ui';
 
 const VIEWS = [
   { value: 'issues', label: 'Issue register' },
@@ -20,13 +20,13 @@ const pct = (v: any) => (v == null ? '-' : `${fmt(v)}%`);
 const named = (key: string) => (r: any) => (r[key] ? <Txt>{r[key]}</Txt> : <Txt muted>Not set</Txt>);
 const qty = (key: string) => (r: any) => <Txt>{fmt(r[key], 3)}</Txt>;
 
-const batch: Col = { key: 'batch_no', label: 'Batch', min: 9, primary: true, render: (r) => <Txt bold>{r.batch_no ?? `#${r.id}`}</Txt> };
-const day: Col = { key: 'day', label: 'Date', min: 5.5, render: (r) => <Txt>{dateStr(r.day)}</Txt> };
+// the name carries the day, so there is no separate date column
+const batch: Col = { key: 'batch_name', label: 'Batch', flex: 2, min: 10, primary: true, render: (r) => <BatchName r={r} /> };
 const ganuga: Col = { key: 'ganuga_name', label: 'Ganuga', min: 6, render: named('ganuga_name') };
 
 const COLS: Record<string, Col[]> = {
   issues: [
-    batch, day, ganuga,
+    batch, ganuga,
     { key: 'employee_name', label: 'Employee', min: 6, render: named('employee_name') },
     { key: 'bull_name', label: 'Bull', min: 5, render: named('bull_name') },
     { key: 'material_name', label: 'Material', min: 7, render: named('material_name') },
@@ -48,7 +48,7 @@ const COLS: Record<string, Col[]> = {
     { key: 'yield_pct', label: 'Oil yield', min: 5, align: 'right', render: (r) => <Txt>{pct(r.yield_pct)}</Txt> },
   ],
   output: [
-    batch, day, ganuga,
+    batch, ganuga,
     { key: 'oil_product_name', label: 'Oil product', flex: 2, min: 8, render: named('oil_product_name') },
     { key: 'oil_litres', label: 'Oil (L)', min: 4.5, align: 'right', render: qty('oil_litres') },
     { key: 'cake_product_name', label: 'Cake product', flex: 2, min: 8, render: named('cake_product_name') },
@@ -56,7 +56,7 @@ const COLS: Record<string, Col[]> = {
     { key: 'yield_pct', label: 'Oil yield', min: 5, align: 'right', render: (r) => <Txt>{pct(r.yield_pct)}</Txt> },
   ],
   wastage: [
-    batch, day, ganuga,
+    batch, ganuga,
     { key: 'material_name', label: 'Material', min: 7, render: named('material_name') },
     { key: 'wastage_kg', label: 'Wastage (kg)', min: 6, align: 'right', render: qty('wastage_kg') },
     { key: 'damage_qty', label: 'Damage qty', min: 6, align: 'right', render: qty('damage_qty') },

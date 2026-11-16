@@ -2,7 +2,7 @@
 // Stock: the input leaves raw stock, oil and oil cake enter finished goods. Wastage and damage are information only.
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
-import { batchMinutes, fgKey, rawKey } from '@oilstore/shared';
+import { BATCH_STATUSES, batchMinutes, fgKey, rawKey, yieldPct } from '@oilstore/shared';
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
@@ -11,10 +11,32 @@ const COLS = [
   'production_date', 'ganuga_id', 'employee_id', 'bull_id', 'lot_id', 'material_id', 'grade',
   'input_qty_kg', 'input_moisture', 'start_time', 'end_time', 'oil_product_id', 'oil_litres',
   'cake_product_id', 'cake_kg', 'wastage_kg', 'damage_qty', 'damage_reason', 'remarks',
+  // the moments behind start_time / end_time, sent by the app as a date + time with its zone; stored in UTC
+  'started_at', 'ended_at',
 ];
 
+// The day a batch belongs to in the date filter: its production date, else the day it was entered
+export const DAY = `COALESCE(b.production_date, (b.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
+
+/**
+ * A batch's name in words, "13 Nov 2026 · Batch 2": its day, and its place among that day's batches in the
+ * order they were entered. Worked out when read, never stored: batch_no stays the fixed reference.
+ * For any query that has batches as b (null when there is no batch).
+ */
+export const BATCH_NAME = `(to_char(${DAY}, 'FMDD Mon YYYY') || ' · Batch ' ||
+  (SELECT count(*) FROM batches x WHERE ${DAY.replaceAll('b.', 'x.')} = ${DAY} AND x.id <= b.id))`;
+
+/** Where a batch stands: 'closed', 'open' or 'draft' (the rule is with BATCH_STATUSES in shared). For any query that has batches as b. */
+export const BATCH_STATUS = `(CASE
+  WHEN NULLIF(btrim(b.end_time), '') IS NOT NULL OR COALESCE(b.oil_litres, 0) <> 0 OR COALESCE(b.cake_kg, 0) <> 0 THEN 'closed'
+  WHEN NULLIF(btrim(b.start_time), '') IS NOT NULL OR COALESCE(b.input_qty_kg, 0) <> 0 THEN 'open'
+  ELSE 'draft' END)`;
+
+/** ?status= of a request: one of the three, anything else counts as "all". */
+const statusOf = (query: any) => (BATCH_STATUSES.some((s) => s.value === query?.status) ? query.status : null);
+
 const SELECT = `
-  SELECT b.*, g.name AS ganuga_name, e.name AS employee_name, bl.name AS bull_name, m.name AS material_name,
+  SELECT b.*, ${BATCH_NAME} AS batch_name, ${BATCH_STATUS} AS status, g.name AS ganuga_name, e.name AS employee_name, bl.name AS bull_name, m.name AS material_name,
          o.name AS oil_product_name, ck.name AS cake_product_name, i.lot_no, ${LOT_NAME} AS lot_name
     FROM batches b
     LEFT JOIN master_items g ON g.id=b.ganuga_id
@@ -25,9 +47,6 @@ const SELECT = `
     LEFT JOIN master_items ck ON ck.id=b.cake_product_id
     LEFT JOIN intake i ON i.id=b.lot_id ${LOT_JOINS}`;
 
-// The day a batch belongs to in the date filter: its production date, else the day it was entered
-export const DAY = `COALESCE(b.production_date, (b.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
-
 const NUMBERS: Record<string, string> = {
   input_qty_kg: 'Input quantity', input_moisture: 'Input moisture', oil_litres: 'Oil output',
   cake_kg: 'Oil cake output', wastage_kg: 'Wastage', damage_qty: 'Damage quantity',
@@ -36,6 +55,15 @@ const NUMBERS: Record<string, string> = {
 function notANumber(row: Record<string, any>): string | null {
   for (const [k, label] of Object.entries(NUMBERS)) {
     if (row[k] != null && !Number.isFinite(Number(row[k]))) return `${label} is not a number: "${row[k]}"`;
+  }
+  return null;
+}
+
+const MOMENTS: Record<string, string> = { started_at: 'Start', ended_at: 'End' };
+/** These columns hold a date + time, so other text cannot be stored. Returns a plain message, or null if fine. */
+function notAMoment(row: Record<string, any>): string | null {
+  for (const [k, label] of Object.entries(MOMENTS)) {
+    if (row[k] != null && Number.isNaN(Date.parse(String(row[k])))) return `${label} is not a date and time: "${row[k]}"`;
   }
   return null;
 }
@@ -83,14 +111,51 @@ const todayIndia = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().
 
 export function productionRoutes(app: FastifyInstance) {
   // ?from=YYYY-MM-DD&to=YYYY-MM-DD limit by production date (batches without one: the day they were entered)
+  // ?status=open|closed|draft limits by where the batch stands; status=open ignores the dates,
+  // so a batch still open from an earlier day is always listed
   app.get('/production', async (req) => {
     const { from, to } = req.query as any;
     const r = await pool.query(
-      `${SELECT} WHERE ($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)
+      `${SELECT} WHERE ((($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)) OR $3::text = 'open')
+         AND ($3::text IS NULL OR ${BATCH_STATUS} = $3)
        ORDER BY b.id DESC LIMIT 500`,
-      [from || null, to || null],
+      [from || null, to || null, statusOf(req.query)],
     );
     return r.rows;
+  });
+
+  // Totals of the batches in a period (same date rule and ?status= as the list), and the oil made per oil product.
+  // Quantities are summed as entered on the batches, whether or not they are in stock. No row limit.
+  // counts: how many batches of the period stand where, whatever ?status= is (for the filter chips).
+  // Open batches are the exception to the dates: status=open and counts.open cover every day.
+  app.get('/production/summary', async (req) => {
+    const q = req.query as any;
+    const [from, to] = [q?.from, q?.to].map((v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? v : null));
+    const period = `(($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2))`;
+    const where = `(${period} OR $3::text = 'open') AND ($3::text IS NULL OR ${BATCH_STATUS} = $3)`;
+    const args = [from, to, statusOf(q)];
+    const counts: Record<string, number> = { all: 0, open: 0, closed: 0, draft: 0 };
+    for (const c of (await pool.query(
+      `SELECT ${BATCH_STATUS} AS status, count(*)::int AS n, (count(*) FILTER (WHERE ${period}))::int AS in_period
+         FROM batches b WHERE ${period} OR ${BATCH_STATUS} = 'open' GROUP BY 1`, [from, to])).rows) {
+      counts[c.status] = c.n;
+      counts.all += c.in_period;
+    }
+    const t = (await pool.query(
+      `SELECT count(*)::int AS batches, SUM(b.input_qty_kg) AS input_kg, SUM(b.oil_litres) AS oil_litres,
+              SUM(b.cake_kg) AS cake_kg, SUM(b.wastage_kg) AS wastage_kg, SUM(b.total_minutes)::int AS total_minutes
+         FROM batches b WHERE ${where}`, args)).rows[0];
+    const oils = await pool.query(
+      `SELECT b.oil_product_id, o.name AS oil_product_name, count(*)::int AS batches,
+              SUM(b.input_qty_kg) AS input_kg, SUM(b.oil_litres) AS oil_litres
+         FROM batches b LEFT JOIN master_items o ON o.id=b.oil_product_id
+        WHERE ${where} AND b.oil_litres IS NOT NULL
+        GROUP BY b.oil_product_id, o.name ORDER BY o.name NULLS LAST, b.oil_product_id`, args);
+    return {
+      counts,
+      totals: { ...t, yield_pct: yieldPct(t.oil_litres, t.input_kg) },
+      oils: oils.rows.map((x) => ({ ...x, yield_pct: yieldPct(x.oil_litres, x.input_kg) })),
+    };
   });
 
   // One batch, with the stock ledger rows it caused
@@ -110,7 +175,7 @@ export function productionRoutes(app: FastifyInstance) {
   app.post('/production', async (req, reply) => {
     const row = pick(req.body, COLS);
     const override = (req.body as any)?.override === true;
-    const bad = notANumber(row);
+    const bad = notANumber(row) ?? notAMoment(row);
     if (bad) return reply.code(400).send({ error: bad });
     return tx(async (c) => {
       const seq = (await c.query(`SELECT nextval('batch_seq') AS n`)).rows[0].n;
@@ -130,7 +195,7 @@ export function productionRoutes(app: FastifyInstance) {
     const row = pick(req.body, COLS);
     // a correction that would take stock below zero is refused (409) unless override: true is sent; audit-logged
     const override = (req.body as any)?.override === true;
-    const bad = notANumber(row);
+    const bad = notANumber(row) ?? notAMoment(row);
     if (bad) return reply.code(400).send({ error: bad });
     return tx(async (c) => {
       const old = (await c.query(`SELECT * FROM batches WHERE id=$1 FOR UPDATE`, [id])).rows[0];

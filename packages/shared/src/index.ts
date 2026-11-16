@@ -21,6 +21,16 @@ export const GRADES = ['A', 'B', 'C'];
 export const QUALITY_STATUSES = ['Accepted', 'Needs review', 'Rejected'];
 
 /**
+ * What a product is, kept on the product in master data as `data.product_type`, next to
+ * `data.material_id` (the raw material it is made from). The Production form uses both to offer
+ * only the products that fit the batch's material. Neither is required.
+ */
+export const PRODUCT_TYPES = [
+  { value: 'oil', label: 'Oil' },
+  { value: 'cake', label: 'Oil cake' },
+];
+
+/**
  * What the stock ledger stores for rows written by a raw material intake entry.
  * "inward" is the old name of intake; ledger rows cannot be rewritten, so the stored word stays.
  */
@@ -47,6 +57,17 @@ export const MOVE_LABELS: Record<string, string> = {
  * they counted and the system works out the difference; add puts stock in.
  * (The API also still accepts 'remove', and no kind at all = the quantity as typed, with its sign.)
  */
+/**
+ * Where a production batch stands. Worked out from the batch itself when it is read, never stored:
+ * closed = it has an end time, or an oil or oil cake quantity; open = it has a start time or an
+ * input quantity and is not closed; draft = neither.
+ */
+export const BATCH_STATUSES = [
+  { value: 'open', label: 'Open' },
+  { value: 'closed', label: 'Closed' },
+  { value: 'draft', label: 'Draft' },
+];
+
 export const ADJUST_KINDS = [
   { value: 'damage', label: 'Damage' },
   { value: 'count', label: 'Stock count' },

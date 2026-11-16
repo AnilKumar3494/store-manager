@@ -3,7 +3,7 @@
 import type { FastifyInstance } from 'fastify';
 import { yieldPct } from '@oilstore/shared';
 import { pool } from './db.js';
-import { DAY } from './production.js';
+import { BATCH_NAME, DAY } from './production.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
 
 const PERIOD = `($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)`;
@@ -21,7 +21,7 @@ export function reportRoutes(app: FastifyInstance) {
   // Material issue register: what went into each batch
   app.get('/reports/issues', async (req) => {
     const { rows } = await pool.query(
-      `SELECT b.id, ${DAY} AS day, b.batch_no, g.name AS ganuga_name, e.name AS employee_name, bl.name AS bull_name,
+      `SELECT b.id, ${DAY} AS day, b.batch_no, ${BATCH_NAME} AS batch_name, g.name AS ganuga_name, e.name AS employee_name, bl.name AS bull_name,
               m.name AS material_name, b.grade, i.lot_no, ${LOT_NAME} AS lot_name, b.input_qty_kg, b.input_moisture
          FROM batches b
          LEFT JOIN master_items g ON g.id=b.ganuga_id
@@ -57,7 +57,7 @@ export function reportRoutes(app: FastifyInstance) {
   // Daily oil and oil cake production: what came out of each batch
   app.get('/reports/output', async (req) => {
     const r = await pool.query(
-      `SELECT b.id, ${DAY} AS day, b.batch_no, g.name AS ganuga_name, o.name AS oil_product_name, b.oil_litres,
+      `SELECT b.id, ${DAY} AS day, b.batch_no, ${BATCH_NAME} AS batch_name, g.name AS ganuga_name, o.name AS oil_product_name, b.oil_litres,
               ck.name AS cake_product_name, b.cake_kg, b.input_qty_kg
          FROM batches b
          LEFT JOIN master_items g ON g.id=b.ganuga_id
@@ -75,7 +75,7 @@ export function reportRoutes(app: FastifyInstance) {
   // Wastage and damage entered on batches: only batches that have a figure or a reason
   app.get('/reports/wastage', async (req) => {
     const { rows } = await pool.query(
-      `SELECT b.id, ${DAY} AS day, b.batch_no, g.name AS ganuga_name, m.name AS material_name,
+      `SELECT b.id, ${DAY} AS day, b.batch_no, ${BATCH_NAME} AS batch_name, g.name AS ganuga_name, m.name AS material_name,
               b.wastage_kg, b.damage_qty, b.damage_reason
          FROM batches b
          LEFT JOIN master_items g ON g.id=b.ganuga_id

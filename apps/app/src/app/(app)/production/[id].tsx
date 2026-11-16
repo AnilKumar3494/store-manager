@@ -5,9 +5,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { useValues } from '@/lib/form';
-import { ProductionForm, productionValues } from '@/lib/productionForm';
+import { ProductionForm, batchBody, productionValues } from '@/lib/productionForm';
 import { colors, styles } from '@/lib/theme';
-import { Badge, Banner, Btn, Card, DataList, Screen, Txt, dateStr, dateTime, errText, fmt, type Col } from '@/lib/ui';
+import { Badge, Banner, BatchStatus, Btn, Card, DataList, Screen, Txt, dateStr, dateTime, errText, fmt, type Col } from '@/lib/ui';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 
@@ -31,7 +31,7 @@ export default function ProductionDetail() {
   const [short, setShort] = useState(''); // set when a save was refused because stock would go below zero
 
   const save = useMutation({
-    mutationFn: (override: boolean) => api(`/production/${id}`, { method: 'PUT', body: { ...v, override } }),
+    mutationFn: (override: boolean) => api(`/production/${id}`, { method: 'PUT', body: { ...batchBody(v, data), override } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['production'] }); qc.invalidateQueries({ queryKey: ['stock'] }); setSaved(true); },
     onError: (e: any) => (e?.data?.code === 'INSUFFICIENT_STOCK' ? setShort(errText(e)) : setError(errText(e))),
   });
@@ -45,9 +45,10 @@ export default function ProductionDetail() {
   const posted = data.output_status === 'posted';
 
   return (
-    <Screen title={`${data.batch_no ?? `#${data.id}`} · ${data.ganuga_name ?? 'No ganuga'}`}
-      subtitle={`Produced ${dateStr(data.production_date)} · entered ${dateTime(data.created_at)}`} actions={back}>
+    <Screen title={`${data.batch_name ?? data.batch_no ?? `#${data.id}`} · ${data.ganuga_name ?? 'No ganuga'}`}
+      subtitle={`${data.batch_no ?? `#${data.id}`} · entered ${dateTime(data.created_at)}`} actions={back}>
       <View style={styles.screenActions}>
+        <BatchStatus status={data.status} />
         <Badge label={posted ? 'In stock' : 'Not in stock'} tone={posted ? 'ok' : 'neutral'} />
         <Badge label={data.lot_no ? `From ${data.lot_name ?? data.lot_no}` : 'No lot linked'} tone="neutral" />
       </View>
@@ -65,8 +66,7 @@ export default function ProductionDetail() {
       ) : null}
 
       <Card style={styles.formCard}>
-        <Txt bold>Batch details</Txt>
-        <ProductionForm values={v} onChange={(k, x) => { setSaved(false); set(k, x); }} />
+        <ProductionForm values={v} saved={data} onChange={(k, x) => { setSaved(false); set(k, x); }} />
         <View style={styles.screenActions}>
           <Btn label="Save changes" loading={save.isPending} onPress={() => submit(false)} />
         </View>

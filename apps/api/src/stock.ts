@@ -5,6 +5,7 @@ import { audit, pool, tx, type Db } from './db.js';
 import { INTAKE_REF } from '@oilstore/shared';
 import { balanceOf, postLedger } from './ledger.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
+import { BATCH_NAME } from './production.js';
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const isBlank = (v: any) => v === null || v === undefined || String(v).trim() === '';
@@ -87,7 +88,7 @@ const REF_LABELS: Record<string, string> = { batches: 'Production batch', dispat
 // Where a ledger row came from, in words
 function sourceOf(r: any): string {
   if (r.ref_table === INTAKE_REF) return `Intake: ${r.lot_name ?? r.lot_no ?? `#${r.ref_id}`}`;
-  if (r.ref_table === 'batches') return `Production ${r.note ?? `#${r.ref_id}`}`; // the note holds the batch number
+  if (r.ref_table === 'batches') return `Production: ${r.batch_name ?? r.note ?? `#${r.ref_id}`}`; // the note holds the batch number
   if (r.ref_table) return `${REF_LABELS[r.ref_table] ?? r.ref_table}${r.ref_id != null ? ` #${r.ref_id}` : ''}`;
   // an adjustment made against a lot says which one
   if (r.move_type === 'adjust' || r.move_type === 'damage') return `Stock adjustment${r.lot_name ? `: ${r.lot_name}` : ''}`;
@@ -105,9 +106,11 @@ export function stockRoutes(app: FastifyInstance) {
     const r = await pool.query(
       `SELECT * FROM (
          SELECT l.id, l.ts, l.entry_date, l.move_type, l.qty_delta, l.note, l.ref_table, l.ref_id, l.lot_id, i.lot_no, ${LOT_NAME} AS lot_name,
+                ${BATCH_NAME} AS batch_name,
                 SUM(l.qty_delta) OVER (ORDER BY l.entry_date, l.id) AS balance
            FROM stock_ledger l
            LEFT JOIN intake i ON i.id = COALESCE(l.lot_id, CASE WHEN l.ref_table='${INTAKE_REF}' THEN l.ref_id END) ${LOT_JOINS}
+           LEFT JOIN batches b ON l.ref_table='batches' AND b.id = l.ref_id
           WHERE l.item_key=$1) x
         WHERE ($2::date IS NULL OR entry_date >= $2) AND ($3::date IS NULL OR entry_date <= $3)
         ORDER BY entry_date DESC, id DESC LIMIT 1000`,

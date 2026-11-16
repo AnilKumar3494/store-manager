@@ -111,29 +111,37 @@ export interface FieldDef {
   master?: string;    // for type 'master': which list, e.g. 'supplier'
   hint?: string;
   placeholder?: string;
+  now?: boolean;      // for type 'time': a "Now" button that fills in the device's current time
 }
 
-/** Renders a list of fields in a grid that wraps: one column on phones, several on wide screens. */
-export function FormFields({ fields, values, onChange }: {
-  fields: FieldDef[]; values: Record<string, any>; onChange: (key: string, v: any) => void;
+/**
+ * Renders a list of fields in a grid that wraps: one column on phones, several on wide screens.
+ * `pairs` keeps the fields together two by two, so each pair stays on one row (e.g. a product and its quantity).
+ */
+export function FormFields({ fields, values, onChange, pairs }: {
+  fields: FieldDef[]; values: Record<string, any>; onChange: (key: string, v: any) => void; pairs?: boolean;
 }) {
+  const one = (f: FieldDef) => {
+    const v = values[f.key] ?? '';
+    const set = (x: any) => onChange(f.key, x);
+    if (f.type === 'date') return <DateField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} />;
+    if (f.type === 'time') return <TimeField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} now={f.now} />;
+    if (f.type === 'master') return <MasterSelect key={f.key} kind={f.master ?? ''} label={f.label} hint={f.hint} value={v} onChange={set} />;
+    if (f.type === 'chips') return <ChipField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} />;
+    if (f.type === 'list') return <ListField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} />;
+    if (f.type === 'select') return <SelectField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} placeholder={f.placeholder} />;
+    return (
+      <Input key={f.key} label={f.label} hint={f.hint} value={String(v)} onChangeText={set} placeholder={f.placeholder}
+        keyboardType={f.type === 'number' ? 'decimal-pad' : 'default'}
+        multiline={f.type === 'multiline'} wide={f.type === 'multiline'} />
+    );
+  };
+  if (!pairs) return <View style={styles.formGrid}>{fields.map(one)}</View>;
+  // each pair is a small grid of its own, so its two fields fill it and fold to one column on a phone
+  const two = fields.reduce<FieldDef[][]>((a, f, i) => (i % 2 ? a[a.length - 1].push(f) : a.push([f]), a), []);
   return (
     <View style={styles.formGrid}>
-      {fields.map((f) => {
-        const v = values[f.key] ?? '';
-        const set = (x: any) => onChange(f.key, x);
-        if (f.type === 'date') return <DateField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} />;
-        if (f.type === 'time') return <TimeField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} />;
-        if (f.type === 'master') return <MasterSelect key={f.key} kind={f.master ?? ''} label={f.label} hint={f.hint} value={v} onChange={set} />;
-        if (f.type === 'chips') return <ChipField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} />;
-        if (f.type === 'list') return <ListField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} />;
-        if (f.type === 'select') return <SelectField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} placeholder={f.placeholder} />;
-        return (
-          <Input key={f.key} label={f.label} hint={f.hint} value={String(v)} onChangeText={set} placeholder={f.placeholder}
-            keyboardType={f.type === 'number' ? 'decimal-pad' : 'default'}
-            multiline={f.type === 'multiline'} wide={f.type === 'multiline'} />
-        );
-      })}
+      {two.map((p) => <View key={p[0].key} style={styles.formPair}>{p.map(one)}</View>)}
     </View>
   );
 }

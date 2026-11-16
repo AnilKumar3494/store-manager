@@ -3,6 +3,7 @@ import {
   ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View,
   useWindowDimensions, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
+import { BATCH_STATUSES } from '@oilstore/shared';
 import { BREAKPOINT, BREAKPOINT_FULL, colors, font, rem, size, space, styles } from './theme';
 
 export const useWide = () => useWindowDimensions().width >= BREAKPOINT;
@@ -26,6 +27,23 @@ export const dateStr = (v: any) => (v ? String(v).slice(0, 10) : '-');
 export const dateTime = (v: any) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
 
 /** Text. `size` is in rem; use the `font` tokens from theme. */
+/** Where a production batch stands, as a pill: Open (amber), Closed (green) or Draft (grey). */
+export function BatchStatus({ status }: { status?: string | null }) {
+  const tone: Tone = status === 'closed' ? 'ok' : status === 'open' ? 'warn' : 'neutral';
+  return <Badge label={BATCH_STATUSES.find((s) => s.value === status)?.label ?? 'Draft'} tone={tone} />;
+}
+
+/** A batch's name in words ("13 Nov 2026 · Batch 2") with its fixed number small and grey under it. */
+export function BatchName({ r }: { r: any }) {
+  const no = r.batch_no ?? `#${r.id}`;
+  return (
+    <View>
+      <Txt bold>{r.batch_name ?? no}</Txt>
+      {r.batch_name ? <Txt muted size={font.xs}>{no}</Txt> : null}
+    </View>
+  );
+}
+
 export function Txt({ children, style, bold, muted, size, color, numberOfLines }: {
   children?: React.ReactNode; style?: StyleProp<TextStyle>; bold?: boolean; muted?: boolean;
   size?: number; color?: string; numberOfLines?: number;

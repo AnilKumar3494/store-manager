@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { MASTER_KINDS } from '@oilstore/shared';
+import { MASTER_KINDS, PRODUCT_TYPES } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { FormFields, useMasters, useValues, type FieldDef } from '@/lib/form';
 import { styles } from '@/lib/theme';
@@ -14,7 +14,12 @@ const phone: FieldDef = { key: 'phone', label: 'Phone', type: 'number' };
 /** Extra fields per list, on top of Name. All optional. Lists not named here have only a name. */
 const extra: Record<string, FieldDef[]> = {
   material: [{ key: 'unit', label: 'Unit', type: 'select', choices: choice(['kg', 'litre']) }, minStock],
-  product: [{ key: 'unit', label: 'Unit', type: 'select', choices: choice(['litre', 'kg']) }, minStock],
+  product: [
+    { key: 'unit', label: 'Unit', type: 'select', choices: choice(['litre', 'kg']) }, minStock,
+    // these two let the Production form offer only the products that fit the batch's raw material
+    { key: 'material_id', label: 'Made from', type: 'master', master: 'material', hint: 'The raw material this product comes from' },
+    { key: 'product_type', label: 'Type', type: 'chips', choices: PRODUCT_TYPES },
+  ],
   supplier: [{ key: 'location', label: 'Village / city' }, phone],
   customer: [{ key: 'location', label: 'City' }, phone],
   employee: [phone],
@@ -55,10 +60,15 @@ export default function Masters() {
     onError: (e) => setError(errText(e)),
   });
 
+  const { data: materials } = useMasters('material', true); // to show "Made from" by name
+  /** What to show for one extra field: a material's name, a chip's label, or the value itself. */
+  const shown = (f: FieldDef | undefined, x: any) => (f?.type === 'master'
+    ? materials?.find((m) => String(m.id) === String(x))?.name ?? x
+    : f?.choices?.find((c) => String(c.value) === String(x))?.label ?? x);
   /** "Unit: kg · Minimum stock level: 50" from an item's extra fields */
   const details = (r: any) => Object.entries(r.data ?? {})
     .filter(([, x]) => x !== '' && x != null)
-    .map(([k, x]) => `${fields.find((f) => f.key === k)?.label ?? k}: ${x}`).join(' · ') || '-';
+    .map(([k, x]) => { const f = fields.find((d) => d.key === k); return `${f?.label ?? k}: ${shown(f, x)}`; }).join(' · ') || '-';
 
   return (
     <Screen title="Master data" subtitle="The lists other forms pick from. Nothing is required."
