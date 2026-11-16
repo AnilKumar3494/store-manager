@@ -22,7 +22,7 @@ async function stockLots(db: Db = pool) {
   const r = await db.query(
     `SELECT l.item_key, l.lot_id, SUM(l.qty_delta) AS balance,
             COALESCE(SUM(l.qty_delta) FILTER (WHERE l.ref_table = $1), 0) AS received,
-            i.lot_no, i.grade, ls.name AS supplier_name, ${LOT_NAME} AS lot_name, ${LOT_SHORT} AS short_name
+            i.lot_no, i.grade, i.moisture_pct, ls.name AS supplier_name, ${LOT_NAME} AS lot_name, ${LOT_SHORT} AS short_name
        FROM stock_ledger l
        LEFT JOIN intake i ON i.id = l.lot_id ${LOT_JOINS}
       WHERE l.lot_id IS NOT NULL
@@ -37,6 +37,7 @@ async function stockLots(db: Db = pool) {
     lot_name: x.lot_name as string | null,
     short_name: (x.short_name ?? x.lot_no ?? `Lot #${x.lot_id}`) as string,
     grade: x.grade as string | null,
+    moisture_pct: x.moisture_pct == null ? null : Number(x.moisture_pct), // sample moisture at intake
     supplier_name: x.supplier_name as string | null,
     received: Number(x.received), // what its intake entry put into stock
     balance: Number(x.balance),   // what is left of it

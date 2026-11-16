@@ -27,12 +27,17 @@ export const materialFields: FieldDef[] = [
 export const weightFields: FieldDef[] = [
   { key: 'qty_kg', label: 'Supplier weight (kg)', type: 'number', hint: 'What the supplier says was sent' },
   { key: 'net_kg', label: 'Measured weight (kg)', type: 'number', hint: 'What was weighed here. This is what goes to stock.' },
+  { key: 'moisture_pct', label: 'Moisture %', type: 'number', hint: 'Sample reading. A batch using this lot picks it up.' },
+];
+
+// after the moisture photo
+export const qualityFields: FieldDef[] = [
   { key: 'quality_status', label: 'Quality status', type: 'chips', hint: 'Only Accepted adds to stock',
     choices: QUALITY_STATUSES.map((x) => ({ value: x, label: x, tone: statusTone(x) })) },
   { key: 'remarks', label: 'Remarks', type: 'multiline' },
 ];
 
-const intakeFields = [...purchaseFields, ...materialFields, ...weightFields];
+const intakeFields = [...purchaseFields, ...materialFields, ...weightFields, ...qualityFields];
 
 /** Form values from a saved entry (empty text where nothing is set). */
 export const intakeValues = (rec: any = {}) =>
@@ -41,13 +46,15 @@ export const intakeValues = (rec: any = {}) =>
 const signed = (n: number | null) => (n == null ? '-' : (n > 0 ? '+' : '') + fmt(n, 3));
 
 /**
- * Photos of the purchase invoice. A photo is saved the moment it is added, before the entry itself.
- * Remove hides a photo from the app; the server keeps it (archived).
+ * Photos of one kind: the purchase invoice, or the moisture meter reading. A photo is saved the moment
+ * it is added, before the entry itself. Remove hides a photo from the app; the server keeps it (archived).
  * `intakeId` is empty on a new entry: the photos are tied to the entry when it is saved.
+ * `files` is every photo of the entry; only those of `kind` are shown here (no kind = invoice).
  */
-export function IntakePhotos({ intakeId, files, onChange }: {
-  intakeId?: string | number | null; files: any[]; onChange: (files: any[]) => void;
+export function IntakePhotos({ intakeId, kind, label, files, onChange }: {
+  intakeId?: string | number | null; kind: 'invoice' | 'moisture'; label: string; files: any[]; onChange: (files: any[]) => void;
 }) {
+  const mine = files.filter((f) => (f.kind ?? 'invoice') === kind);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
@@ -67,7 +74,7 @@ export function IntakePhotos({ intakeId, files, onChange }: {
       let list = files;
       for (const a of res.assets) {
         const saved = await api('/intake/files', {
-          body: { intake_id: intakeId ?? null, file_name: a.fileName ?? null, mime: a.mimeType ?? 'image/jpeg', data: a.base64 ?? a.uri },
+          body: { intake_id: intakeId ?? null, kind, file_name: a.fileName ?? null, mime: a.mimeType ?? 'image/jpeg', data: a.base64 ?? a.uri },
         });
         list = [...list, saved];
         onChange(list);
@@ -90,11 +97,11 @@ export function IntakePhotos({ intakeId, files, onChange }: {
   };
 
   return (
-    <Field wide label="Invoice image">
+    <Field wide label={label}>
       {error ? <Banner tone="bad">{error}</Banner> : null}
-      {files.length ? (
+      {mine.length ? (
         <View style={styles.photoRow}>
-          {files.map((f) => {
+          {mine.map((f) => {
             const url = `${apiBase()}/intake/files/${f.id}`;
             return (
               <View key={f.id} style={styles.photoBox}>
@@ -138,7 +145,7 @@ export function IntakeForm({ values, onChange, intakeId, files, onFiles }: {
       <Txt bold color={colors.primary}>Purchase details</Txt>
       {/* a field sizes itself for the form grid, so the photos sit in a grid of their own */}
       <View style={styles.formGrid}>
-        <IntakePhotos intakeId={intakeId} files={files} onChange={onFiles} />
+        <IntakePhotos intakeId={intakeId} kind="invoice" label="Invoice image" files={files} onChange={onFiles} />
       </View>
       <FormFields fields={purchaseFields} values={values} onChange={change} />
 
@@ -147,6 +154,10 @@ export function IntakeForm({ values, onChange, intakeId, files, onFiles }: {
 
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Weight information</Txt>
       <FormFields fields={weightFields} values={values} onChange={change} />
+      <View style={styles.formGrid}>
+        <IntakePhotos intakeId={intakeId} kind="moisture" label="Moisture photo" files={files} onChange={onFiles} />
+      </View>
+      <FormFields fields={qualityFields} values={values} onChange={change} />
       <View style={styles.statRow}>
         <Stat label="Difference (measured - supplier)" value={signed(diff)} unit="kg" tone={diff != null && diff < 0 ? 'bad' : undefined} />
         <Stat label="Weight for stock" value={fmt(intakeNet(values), 3)} unit="kg" />

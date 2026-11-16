@@ -25,6 +25,7 @@ export default function IntakeList() {
     { key: 'supplier_name', label: 'Supplier', flex: 2, min: 7 },
     { key: 'invoice_no', label: 'Invoice', hideOnPhone: true },
     { key: 'net', label: 'Weight (kg)', min: 5, align: 'right', render: (r) => <Txt>{fmt(intakeNet(r), 3)}</Txt> },
+    { key: 'moisture_pct', label: 'Moisture %', min: 5, align: 'right', render: (r) => <Txt>{fmt(r.moisture_pct)}</Txt> },
     { key: 'total_value', label: 'Value', min: 5.5, align: 'right', render: (r) => <Txt>{money(r.total_value)}</Txt> },
     { key: 'quality_status', label: 'Quality', min: 6.5, render: (r) => (r.quality_status ? <Badge label={r.quality_status} tone={statusTone(r.quality_status)} /> : <Txt muted>-</Txt>) },
     { key: 'posted', label: 'Stock', min: 8, render: (r) => (

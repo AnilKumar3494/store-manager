@@ -173,19 +173,25 @@ export function ProductionForm({ values, onChange, saved }: {
         else if (set(cur?.data?.material_id) && !same(cur.data.material_id, materialId)) patch[k] = '';
       }
     };
+    // the lot's sample moisture from intake, only while the batch has none of its own
+    const moistureOf = (lot: any) => {
+      if (lot?.moisture_pct != null && !set(values.input_moisture)) patch.input_moisture = String(lot.moisture_pct);
+    };
     if (key === 'material_id') {
       // its oldest lot that still holds stock, and that lot's grade
       const lot = set(v) ? lotsOf(v)[0] : undefined;
       patch.lot_id = lot?.lot_id ?? '';
       if (lot?.grade) patch.grade = lot.grade;
+      moistureOf(lot);
       if (set(v)) productsFor(v);
     }
     if (key === 'lot_id' && set(v)) {
-      // a lot brings its material and grade with it
+      // a lot brings its material, grade and moisture with it
       const o = owner(v);
       const lot = o?.lots.find((l: any) => same(l.lot_id, v));
       if (o && !same(o.id, values.material_id)) { patch.material_id = o.id; productsFor(o.id); }
       if (lot?.grade) patch.grade = lot.grade;
+      moistureOf(lot);
     }
     for (const [k, x] of Object.entries(patch)) onChange(k, x);
   };

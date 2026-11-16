@@ -8,7 +8,7 @@ import { postLedger } from './ledger.js';
 
 const COLS = [
   'purchase_date', 'invoice_no', 'material_id', 'grade', 'qty_kg', 'rate_per_kg',
-  'supplier_id', 'supplier_location', 'net_kg', 'quality_status', 'location_id', 'remarks',
+  'supplier_id', 'supplier_location', 'net_kg', 'moisture_pct', 'quality_status', 'location_id', 'remarks',
 ];
 
 /**
@@ -29,7 +29,7 @@ const SELECT = `
 const DAY = `COALESCE(i.purchase_date, (i.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
 
 const NUMBERS: Record<string, string> = {
-  qty_kg: 'Supplier weight', net_kg: 'Measured weight', rate_per_kg: 'Rate per kg',
+  qty_kg: 'Supplier weight', net_kg: 'Measured weight', rate_per_kg: 'Rate per kg', moisture_pct: 'Moisture %',
 };
 /** These columns hold numbers, so text like 'abc' cannot be stored. Returns a plain message, or null if fine. */
 function notANumber(row: Record<string, any>): string | null {
@@ -71,7 +71,9 @@ async function syncStock(c: pg.PoolClient, rec: any, allowNegative = false) {
 }
 
 // A photo without the picture itself
-const FILE_COLS = `id, intake_id, file_name, mime, size_bytes, archived_at, created_at`;
+const FILE_COLS = `id, intake_id, kind, file_name, mime, size_bytes, archived_at, created_at`;
+// What a photo shows; anything else counts as an invoice
+const FILE_KINDS = ['invoice', 'moisture'];
 
 export function intakeRoutes(app: FastifyInstance) {
   // ?from=YYYY-MM-DD&to=YYYY-MM-DD limit by purchase date (entries without one: the day they were entered)
@@ -85,7 +87,7 @@ export function intakeRoutes(app: FastifyInstance) {
     return r.rows;
   });
 
-  // One entry, with the stock ledger rows it caused and its invoice photos (archived ones left out)
+  // One entry, with the stock ledger rows it caused and its photos, each with its kind (archived ones left out)
   app.get('/intake/:id', async (req, reply) => {
     const id = Number((req.params as any).id);
     const rec = (await pool.query(`${SELECT} WHERE i.id=$1`, [id])).rows[0];
@@ -139,16 +141,18 @@ export function intakeRoutes(app: FastifyInstance) {
     });
   });
 
-  // Invoice photos. The picture is sent as base64 text and kept in the database, saved as soon as it is picked.
-  // { intake_id, file_name, mime, data }: intake_id is empty while the entry is not saved yet. Audit-logged.
+  // Photos (invoice, moisture meter). The picture is sent as base64 text and kept in the database, saved as soon as it is picked.
+  // { intake_id, kind, file_name, mime, data }: intake_id is empty while the entry is not saved yet;
+  // kind is 'invoice' (also when missing or unknown) or 'moisture'. Audit-logged.
   app.post('/intake/files', { bodyLimit: 30 * 1024 * 1024 }, async (req) => {
     const b = (req.body ?? {}) as any;
     const bytes = Buffer.from(String(b.data ?? '').replace(/^data:[^,]*,/, ''), 'base64');
     const intakeId = Number.isInteger(Number(b.intake_id)) && b.intake_id !== '' && b.intake_id != null ? Number(b.intake_id) : null;
+    const kind = FILE_KINDS.includes(b.kind) ? b.kind : 'invoice';
     return tx(async (c) => {
       const r = await c.query(
-        `INSERT INTO intake_files (intake_id, file_name, mime, size_bytes, bytes) VALUES ($1,$2,$3,$4,$5) RETURNING ${FILE_COLS}`,
-        [intakeId, b.file_name || null, b.mime || null, bytes.length, bytes]);
+        `INSERT INTO intake_files (intake_id, kind, file_name, mime, size_bytes, bytes) VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${FILE_COLS}`,
+        [intakeId, kind, b.file_name || null, b.mime || null, bytes.length, bytes]);
       await audit(c, undefined, 'upload', 'intake_files', r.rows[0].id, null, r.rows[0]);
       return r.rows[0];
     });
