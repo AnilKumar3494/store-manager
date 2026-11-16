@@ -13,13 +13,11 @@ export const NAV: NavItem[] = [
   { href: '/intake', label: 'Raw material intake', short: 'Intake', tab: true },
   { href: '/stock', label: 'Stock', tab: true },
   { href: '/production', label: 'Production', tab: true },
-  { href: '/dispatch', label: 'Dispatch' },
+  { href: '/sales', label: 'Sales' },
   { href: '/closing', label: 'Daily closing' },
   { href: '/reports', label: 'Reports' },
   { href: '/masters', label: 'Master data' },
-  { href: '/audit', label: 'Audit log' },
-  { href: '/form-demo', label: 'Form inputs (demo)' }, // review-only; remove when real forms exist
-];
+  { href: '/audit', label: 'Audit log' },];
 
 const isActive = (path: string, href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
 
