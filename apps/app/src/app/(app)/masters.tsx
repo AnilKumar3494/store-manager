@@ -19,6 +19,8 @@ const extra: Record<string, FieldDef[]> = {
     // these two let the Production form offer only the products that fit the batch's raw material
     { key: 'material_id', label: 'Made from', type: 'master', master: 'material', hint: 'The raw material this product comes from' },
     { key: 'product_type', label: 'Type', type: 'chips', choices: PRODUCT_TYPES },
+    // used for the value of production (Production totals and batch detail)
+    { key: 'price', label: 'Selling price (₹)', type: 'number', hint: 'Per litre for oil, per kg for oil cake' },
   ],
   supplier: [{ key: 'location', label: 'Village / city' }, phone],
   customer: [{ key: 'location', label: 'City' }, phone],

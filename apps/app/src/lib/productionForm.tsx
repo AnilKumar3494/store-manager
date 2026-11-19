@@ -198,19 +198,19 @@ export function ProductionForm({ values, onChange, saved }: {
 
   return (
     <>
-      <Txt bold color={colors.primary}>Batch details</Txt>
+      <Txt bold color={colors.primary}>Batch Details</Txt>
       {section(batchFields, true)}
 
-      <Txt bold color={colors.primary} style={styles.sectionTitle}>Raw material used</Txt>
+      <Txt bold color={colors.primary} style={styles.sectionTitle}>Raw Material Used</Txt>
       {section(inputFields)}
 
-      <Txt bold color={colors.primary} style={styles.sectionTitle}>Production time</Txt>
+      <Txt bold color={colors.primary} style={styles.sectionTitle}>Production Time</Txt>
       {section(timeFields)}
 
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Output</Txt>
       {section(outputFields, true)}
 
-      <Txt bold color={colors.primary} style={styles.sectionTitle}>Wastage and remarks</Txt>
+      <Txt bold color={colors.primary} style={styles.sectionTitle}>Wastage and Remarks</Txt>
       <Txt muted>For the record only: wastage and damage do not change stock. To take damaged stock out, use Stock &gt; Adjust.</Txt>
       {section(wastageFields)}
       <View style={styles.statRow}>

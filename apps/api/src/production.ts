@@ -35,8 +35,30 @@ export const BATCH_STATUS = `(CASE
 /** ?status= of a request: one of the three, anything else counts as "all". */
 const statusOf = (query: any) => (BATCH_STATUSES.some((s) => s.value === query?.status) ? query.status : null);
 
+/** A product's selling price from master data (data.price, Rs per its unit), or null when it is not a plain number. */
+const PRICE = (t: string) => `(CASE WHEN ${t}.data->>'price' ~ '^\\s*[0-9]+(\\.[0-9]+)?\\s*$' THEN (${t}.data->>'price')::numeric END)`;
+
+/**
+ * Money of a batch, for any query that has batches as b. Read when asked, never stored: prices and rates are taken
+ * as they are now, so changing a price changes past figures. Gives p.op / p.cp (oil / cake price), p.rate (the
+ * source lot's intake rate per kg) and val.output_value (oil L x price + cake kg x price; an unpriced product adds
+ * nothing), val.seed_cost (input kg x lot rate; null without a lot, a rate or an input), val.unpriced (has oil or
+ * cake whose product has no price), val.uncosted (has input but no lot or no rate).
+ */
+const VALUE_JOINS = `
+    LEFT JOIN master_items vo ON vo.id=b.oil_product_id
+    LEFT JOIN master_items vc ON vc.id=b.cake_product_id
+    LEFT JOIN intake vi ON vi.id=b.lot_id
+    CROSS JOIN LATERAL (SELECT ${PRICE('vo')} AS op, ${PRICE('vc')} AS cp, vi.rate_per_kg AS rate) p
+    CROSS JOIN LATERAL (SELECT
+      COALESCE(b.oil_litres * p.op, 0) + COALESCE(b.cake_kg * p.cp, 0) AS output_value,
+      b.input_qty_kg * p.rate AS seed_cost,
+      ((COALESCE(b.oil_litres, 0) <> 0 AND p.op IS NULL) OR (COALESCE(b.cake_kg, 0) <> 0 AND p.cp IS NULL)) AS unpriced,
+      (COALESCE(b.input_qty_kg, 0) <> 0 AND p.rate IS NULL) AS uncosted) val`;
+
 const SELECT = `
-  SELECT b.*, ${BATCH_NAME} AS batch_name, ${BATCH_STATUS} AS status, g.name AS ganuga_name, e.name AS employee_name, bl.name AS bull_name, m.name AS material_name,
+  SELECT b.*, ${BATCH_NAME} AS batch_name, ${BATCH_STATUS} AS status,
+         p.op AS oil_price, p.cp AS cake_price, p.rate AS lot_rate, val.output_value, val.seed_cost, val.unpriced, val.uncosted, g.name AS ganuga_name, e.name AS employee_name, bl.name AS bull_name, m.name AS material_name,
          o.name AS oil_product_name, ck.name AS cake_product_name, i.lot_no, ${LOT_NAME} AS lot_name
     FROM batches b
     LEFT JOIN master_items g ON g.id=b.ganuga_id
@@ -45,7 +67,7 @@ const SELECT = `
     LEFT JOIN master_items m ON m.id=b.material_id
     LEFT JOIN master_items o ON o.id=b.oil_product_id
     LEFT JOIN master_items ck ON ck.id=b.cake_product_id
-    LEFT JOIN intake i ON i.id=b.lot_id ${LOT_JOINS}`;
+    LEFT JOIN intake i ON i.id=b.lot_id ${LOT_JOINS} ${VALUE_JOINS}`;
 
 const NUMBERS: Record<string, string> = {
   input_qty_kg: 'Input quantity', input_moisture: 'Input moisture', oil_litres: 'Oil output',
@@ -125,6 +147,8 @@ export function productionRoutes(app: FastifyInstance) {
   });
 
   // Totals of the batches in a period (same date rule and ?status= as the list), and the oil made per oil product.
+  // Money: output_value, seed_cost and margin (see VALUE_JOINS); unpriced_batches / uncosted_batches = batches left out
+  // of the value / the seed cost. Each oils row has price (null = no price set) and value.
   // Quantities are summed as entered on the batches, whether or not they are in stock. No row limit.
   // counts: how many batches of the period stand where, whatever ?status= is (for the filter chips).
   // Open batches are the exception to the dates: status=open and counts.open cover every day.
@@ -143,17 +167,22 @@ export function productionRoutes(app: FastifyInstance) {
     }
     const t = (await pool.query(
       `SELECT count(*)::int AS batches, SUM(b.input_qty_kg) AS input_kg, SUM(b.oil_litres) AS oil_litres,
-              SUM(b.cake_kg) AS cake_kg, SUM(b.wastage_kg) AS wastage_kg, SUM(b.total_minutes)::int AS total_minutes
-         FROM batches b WHERE ${where}`, args)).rows[0];
+              SUM(b.cake_kg) AS cake_kg, SUM(b.wastage_kg) AS wastage_kg, SUM(b.total_minutes)::int AS total_minutes,
+              COALESCE(SUM(val.output_value), 0) AS output_value, COALESCE(SUM(val.seed_cost), 0) AS seed_cost,
+              (count(*) FILTER (WHERE val.unpriced))::int AS unpriced_batches,
+              (count(*) FILTER (WHERE val.uncosted))::int AS uncosted_batches
+         FROM batches b ${VALUE_JOINS} WHERE ${where}`, args)).rows[0];
     const oils = await pool.query(
       `SELECT b.oil_product_id, o.name AS oil_product_name, count(*)::int AS batches,
-              SUM(b.input_qty_kg) AS input_kg, SUM(b.oil_litres) AS oil_litres
-         FROM batches b LEFT JOIN master_items o ON o.id=b.oil_product_id
+              SUM(b.input_qty_kg) AS input_kg, SUM(b.oil_litres) AS oil_litres,
+              MAX(p.op) AS price, SUM(b.oil_litres * p.op) AS value
+         FROM batches b LEFT JOIN master_items o ON o.id=b.oil_product_id ${VALUE_JOINS}
         WHERE ${where} AND b.oil_litres IS NOT NULL
         GROUP BY b.oil_product_id, o.name ORDER BY o.name NULLS LAST, b.oil_product_id`, args);
     return {
       counts,
-      totals: { ...t, yield_pct: yieldPct(t.oil_litres, t.input_kg) },
+      // margin = output value - seed cost, of what could be valued (the left-out counts say what could not)
+      totals: { ...t, yield_pct: yieldPct(t.oil_litres, t.input_kg), margin: Number(t.output_value) - Number(t.seed_cost) },
       oils: oils.rows.map((x) => ({ ...x, yield_pct: yieldPct(x.oil_litres, x.input_kg) })),
     };
   });

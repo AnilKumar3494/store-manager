@@ -16,6 +16,10 @@ export const fmt = (v: any, digits = 2): string => {
   if (Number.isNaN(n)) return String(v);
   return n.toLocaleString('en-IN', { maximumFractionDigits: digits });
 };
+/** Headings in Title Case: "Oil by type" -> "Oil by Type". Small joining words stay lower case (except first), units in brackets are left as written. */
+const SMALL = new Set(['a', 'an', 'and', 'or', 'of', 'by', 'in', 'on', 'to', 'the', 'per', 'for', 'at', 'from']);
+export const titleCase = (s: string) => String(s).split(' ')
+  .map((w, i) => (w.startsWith('(') || (i > 0 && SMALL.has(w.toLowerCase())) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 export const money = (v: any) => (v === null || v === undefined ? '-' : '₹' + fmt(v));
 const pad2 = (n: number) => String(n).padStart(2, '0');
 /** Date -> 'YYYY-MM-DD' in the device's own time zone */
@@ -70,7 +74,7 @@ export function Screen({ title, subtitle, actions, children }: {
       <View style={styles.screenInner}>
         <View style={styles.screenHeader}>
           <View style={styles.screenTitleBox}>
-            <Txt size={wide ? font.xl : font.lg} bold>{title}</Txt>
+            <Txt size={wide ? font.xl : font.lg} bold>{titleCase(title)}</Txt>
             {subtitle ? <Txt muted>{subtitle}</Txt> : null}
           </View>
           {actions ? <View style={styles.screenActions}>{actions}</View> : null}
@@ -133,7 +137,7 @@ export function Stat({ label, value, unit, tone, onPress }: {
   const fg = tone ? tones[tone][1] : colors.text;
   return (
     <Pressable onPress={onPress} disabled={!onPress} style={[styles.card, styles.stat]}>
-      <Txt muted size={font.sm}>{label}</Txt>
+      <Txt muted size={font.sm}>{titleCase(label)}</Txt>
       <Txt size={font.xl} bold color={fg}>{value}<Txt muted size={font.sm}> {unit}</Txt></Txt>
     </Pressable>
   );
@@ -201,7 +205,7 @@ export function DataList({ rows, cols, onPress, detail, empty = 'Nothing here ye
           <View style={styles.cardTitle}>{cell(primary, r)}</View>
           {cols.filter((c) => c !== primary && !c.hideOnPhone).map((c) => (
             <View key={c.key} style={styles.cardLine}>
-              <Txt muted size={font.sm}>{c.label}</Txt>
+              <Txt muted size={font.sm}>{titleCase(c.label)}</Txt>
               <View style={styles.cardValue}>{cell(c, r)}</View>
             </View>
           ))}
@@ -225,7 +229,7 @@ export function DataList({ rows, cols, onPress, detail, empty = 'Nothing here ye
       <View style={[styles.tr, styles.trHead]}>
         {cols.map((c) => (
           <View key={c.key} style={cellStyle(c)}>
-            <Txt bold size={font.sm} color={colors.white}>{c.label}</Txt>
+            <Txt bold size={font.sm} color={colors.white}>{titleCase(c.label)}</Txt>
           </View>
         ))}
       </View>

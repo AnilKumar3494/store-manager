@@ -7,9 +7,10 @@ import { api } from '@/lib/api';
 import { DateRange } from '@/lib/form';
 import { duration } from '@/lib/productionForm';
 import { colors, styles } from '@/lib/theme';
-import { Badge, Banner, BatchName, BatchStatus, Btn, Card, Chips, DataList, KV, Screen, Stat, Txt, errText, fmt, today, type Col } from '@/lib/ui';
+import { Badge, Banner, BatchName, BatchStatus, Btn, Card, Chips, DataList, KV, Screen, Stat, Txt, errText, fmt, titleCase, today, type Col } from '@/lib/ui';
 
 const pct = (v: any) => (v == null ? '-' : `${fmt(v)}%`);
+const batches = (n: number) => `${n} ${n === 1 ? 'batch' : 'batches'}`;
 /** A picked name, or a prompt in the caution colour when nothing is picked yet. */
 const picked = (key: string, prompt: string) => (r: any) => (r[key] ? <Txt>{r[key]}</Txt> : <Txt color={colors.warn}>{prompt}</Txt>);
 
@@ -33,7 +34,7 @@ function Summary({ s, title }: { s: any; title: string }) {
   const t = s.totals;
   return (
     <>
-      <Txt bold style={styles.sectionTitle}>{title}</Txt>
+      <Txt bold style={styles.sectionTitle}>{titleCase(title)}</Txt>
       <View style={styles.statRow}>
         <Stat label="Batches" value={fmt(t.batches, 0)} />
         <Stat label="Input" value={fmt(t.input_kg, 3)} unit="kg" />
@@ -45,10 +46,10 @@ function Summary({ s, title }: { s: any; title: string }) {
       </View>
       {s.oils.length ? (
         <Card>
-          <Txt bold>Oil by type</Txt>
+          <Txt bold>Oil by Type</Txt>
           {s.oils.map((o: any) => (
             <KV key={String(o.oil_product_id)} label={o.oil_product_name ?? (o.oil_product_id == null ? 'No oil product' : `Unknown product #${o.oil_product_id}`)}
-              value={`${fmt(o.oil_litres, 3)} L · ${o.batches} ${o.batches === 1 ? 'batch' : 'batches'} · yield ${pct(o.yield_pct)}`} />
+              value={`${fmt(o.oil_litres, 3)} L · ${batches(o.batches)} · yield ${pct(o.yield_pct)}`} />
           ))}
         </Card>
       ) : null}
@@ -60,12 +61,14 @@ export default function ProductionList() {
   // opens on today's batches; clear both dates to see every day
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
-  const [status, setStatus] = useState('all'); // 'all', or where the batch stands: open | closed | draft
+  // opens on Open batches (of every day); All shows every batch of every day, until dates are picked again
+  const [status, setStatus] = useState('open'); // where the batch stands: open | closed | draft, or 'all'
+  const pick = (s: string) => { setStatus(s); if (s === 'all') { setFrom(''); setTo(''); } };
   const query = `from=${from}&to=${to}&status=${status}`;
   const { data, error } = useQuery({ queryKey: ['production', from, to, status], queryFn: () => api<any[]>(`/production?${query}`) });
   const { data: summary } = useQuery({ queryKey: ['production', 'summary', from, to, status], queryFn: () => api(`/production/summary?${query}`) });
   // each chip says how many batches it holds
-  const chips = [{ value: 'all', label: 'All' }, ...BATCH_STATUSES]
+  const chips = [...BATCH_STATUSES, { value: 'all', label: 'All' }]
     .map((o) => ({ ...o, label: summary?.counts ? `${o.label} (${summary.counts[o.value] ?? 0})` : o.label }));
   const name = BATCH_STATUSES.find((s) => s.value === status)?.label.toLowerCase();
   // the days in words, for the totals title and the empty list; Open batches show whatever the dates
@@ -74,7 +77,7 @@ export default function ProductionList() {
     <Screen title="Production" subtitle="Ganuga batches. Input leaves raw stock; oil and oil cake enter finished goods."
       actions={<Btn label="+ New batch" onPress={() => router.navigate('/production/new' as any)} />}>
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
-      <Chips options={chips} value={status} onChange={setStatus} />
+      <Chips options={chips} value={status} onChange={pick} />
       {status === 'open' ? <Txt muted>Open batches of every day are shown, whatever the dates above.</Txt> : null}
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       <DataList rows={error ? [] : data} cols={cols} onPress={(r) => router.navigate(`/production/${r.id}` as any)} empty={name || days ? `No ${name ? `${name} ` : ''}batches${days}.` : 'No production batches yet.'} />

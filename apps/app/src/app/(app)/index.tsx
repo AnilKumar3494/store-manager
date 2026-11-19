@@ -1,10 +1,7 @@
 import React from 'react';
-import { Banner, Screen } from '@/lib/ui';
+import { Redirect } from 'expo-router';
 
-export default function Dashboard() {
-  return (
-    <Screen title="Dashboard" subtitle="Coming soon">
-      <Banner>This screen is built in a later step.</Banner>
-    </Screen>
-  );
+// No dashboard yet: the app opens on Raw material intake.
+export default function Home() {
+  return <Redirect href={'/intake' as any} />;
 }

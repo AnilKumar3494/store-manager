@@ -73,7 +73,7 @@ export default function IntakeDetail() {
 
       {ledger.length ? (
         <>
-          <Txt bold>Stock postings</Txt>
+          <Txt bold>Stock Postings</Txt>
           <DataList rows={ledger} cols={ledgerCols} />
         </>
       ) : (

@@ -9,15 +9,13 @@ interface NavItem { href: string; label: string; tab?: boolean; short?: string }
 
 // Phone tab bar (store manager): Intake, Stock, Production, then More with everything else.
 export const NAV: NavItem[] = [
-  { href: '/', label: 'Dashboard' },
-  { href: '/intake', label: 'Raw material intake', short: 'Intake', tab: true },
+  { href: '/intake', label: 'Raw Material Intake', short: 'Intake', tab: true },
   { href: '/stock', label: 'Stock', tab: true },
   { href: '/production', label: 'Production', tab: true },
-  { href: '/sales', label: 'Sales' },
-  { href: '/closing', label: 'Daily closing' },
   { href: '/reports', label: 'Reports' },
-  { href: '/masters', label: 'Master data' },
-  { href: '/audit', label: 'Audit log' },];
+  { href: '/masters', label: 'Master Data' },
+];
+// Dashboard, Sales, Daily closing and Audit log were "Coming soon" placeholders, taken out on 2026-11-18 until they are built.
 
 const isActive = (path: string, href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
 

@@ -142,17 +142,17 @@ export function IntakeForm({ values, onChange, intakeId, files, onFiles }: {
   const diff = intakeDiff(values);
   return (
     <>
-      <Txt bold color={colors.primary}>Purchase details</Txt>
+      <Txt bold color={colors.primary}>Purchase Details</Txt>
       {/* a field sizes itself for the form grid, so the photos sit in a grid of their own */}
       <View style={styles.formGrid}>
         <IntakePhotos intakeId={intakeId} kind="invoice" label="Invoice image" files={files} onChange={onFiles} />
       </View>
       <FormFields fields={purchaseFields} values={values} onChange={change} />
 
-      <Txt bold color={colors.primary} style={styles.sectionTitle}>Raw material details</Txt>
+      <Txt bold color={colors.primary} style={styles.sectionTitle}>Raw Material Details</Txt>
       <FormFields fields={materialFields} values={values} onChange={change} />
 
-      <Txt bold color={colors.primary} style={styles.sectionTitle}>Weight information</Txt>
+      <Txt bold color={colors.primary} style={styles.sectionTitle}>Weight Information</Txt>
       <FormFields fields={weightFields} values={values} onChange={change} />
       <View style={styles.formGrid}>
         <IntakePhotos intakeId={intakeId} kind="moisture" label="Moisture photo" files={files} onChange={onFiles} />
