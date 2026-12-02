@@ -1,0 +1,246 @@
+// Production batches (Ganuga crushing). Nothing is required; an empty batch saves.
+// Stock: the input leaves raw stock, oil and oil cake enter finished goods. Wastage and damage are information only.
+import type { FastifyInstance } from 'fastify';
+import type pg from 'pg';
+import { BATCH_STATUSES, batchMinutes, fgKey, rawKey, yieldPct, cleanNumber } from '@oilstore/shared';
+import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
+import { postLedger } from './ledger.js';
+import { LOT_JOINS, LOT_NAME } from './intake.js';
+
+const COLS = [
+  'production_date', 'ganuga_id', 'employee_id', 'bull_id', 'lot_id', 'material_id', 'grade',
+  'input_qty_kg', 'input_moisture', 'start_time', 'end_time', 'oil_product_id', 'oil_litres',
+  'cake_product_id', 'cake_kg', 'wastage_kg', 'damage_qty', 'damage_reason', 'remarks',
+  // the moments behind start_time / end_time, sent by the app as a date + time with its zone; stored in UTC
+  'started_at', 'ended_at',
+];
+
+// The day a batch belongs to in the date filter: its production date, else the day it was entered
+export const DAY = `COALESCE(b.production_date, (b.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
+
+/**
+ * A batch's name in words, "13 Nov 2026 · Batch 2": its day, and its place among that day's batches in the
+ * order they were entered. Worked out when read, never stored: batch_no stays the fixed reference.
+ * For any query that has batches as b (null when there is no batch).
+ */
+export const BATCH_NAME = `(to_char(${DAY}, 'FMDD Mon YYYY') || ' · Batch ' ||
+  (SELECT count(*) FROM batches x WHERE ${DAY.replaceAll('b.', 'x.')} = ${DAY} AND x.id <= b.id))`;
+
+/** Where a batch stands: 'closed', 'open' or 'draft' (the rule is with BATCH_STATUSES in shared). For any query that has batches as b. */
+export const BATCH_STATUS = `(CASE
+  WHEN NULLIF(btrim(b.end_time), '') IS NOT NULL OR COALESCE(b.oil_litres, 0) <> 0 OR COALESCE(b.cake_kg, 0) <> 0 THEN 'closed'
+  WHEN NULLIF(btrim(b.start_time), '') IS NOT NULL OR COALESCE(b.input_qty_kg, 0) <> 0 THEN 'open'
+  ELSE 'draft' END)`;
+
+/** ?status= of a request: one of the three, anything else counts as "all". */
+const statusOf = (query: any) => (BATCH_STATUSES.some((s) => s.value === query?.status) ? query.status : null);
+
+/** A product's selling price from master data (data.price, Rs per its unit), or null when it is not a plain number. */
+const PRICE = (t: string) => `(CASE WHEN ${t}.data->>'price' ~ '^\\s*[0-9]+(\\.[0-9]+)?\\s*$' THEN (${t}.data->>'price')::numeric END)`;
+
+/**
+ * Money of a batch, for any query that has batches as b. Read when asked, never stored: prices and rates are taken
+ * as they are now, so changing a price changes past figures. Gives p.op / p.cp (oil / cake price), p.rate (the
+ * source lot's intake rate per kg) and val.output_value (oil L x price + cake kg x price; an unpriced product adds
+ * nothing), val.seed_cost (input kg x lot rate; null without a lot, a rate or an input), val.unpriced (has oil or
+ * cake whose product has no price), val.uncosted (has input but no lot or no rate).
+ */
+const VALUE_JOINS = `
+    LEFT JOIN master_items vo ON vo.id=b.oil_product_id
+    LEFT JOIN master_items vc ON vc.id=b.cake_product_id
+    LEFT JOIN intake vi ON vi.id=b.lot_id
+    CROSS JOIN LATERAL (SELECT ${PRICE('vo')} AS op, ${PRICE('vc')} AS cp, vi.rate_per_kg AS rate) p
+    CROSS JOIN LATERAL (SELECT
+      COALESCE(b.oil_litres * p.op, 0) + COALESCE(b.cake_kg * p.cp, 0) AS output_value,
+      b.input_qty_kg * p.rate AS seed_cost,
+      ((COALESCE(b.oil_litres, 0) <> 0 AND p.op IS NULL) OR (COALESCE(b.cake_kg, 0) <> 0 AND p.cp IS NULL)) AS unpriced,
+      (COALESCE(b.input_qty_kg, 0) <> 0 AND p.rate IS NULL) AS uncosted) val`;
+
+const SELECT = `
+  SELECT b.*, ${BATCH_NAME} AS batch_name, ${BATCH_STATUS} AS status,
+         p.op AS oil_price, p.cp AS cake_price, p.rate AS lot_rate, val.output_value, val.seed_cost, val.unpriced, val.uncosted, g.name AS ganuga_name, e.name AS employee_name, bl.name AS bull_name, m.name AS material_name,
+         o.name AS oil_product_name, ck.name AS cake_product_name, i.lot_no, ${LOT_NAME} AS lot_name
+    FROM batches b
+    LEFT JOIN master_items g ON g.id=b.ganuga_id
+    LEFT JOIN master_items e ON e.id=b.employee_id
+    LEFT JOIN master_items bl ON bl.id=b.bull_id
+    LEFT JOIN master_items m ON m.id=b.material_id
+    LEFT JOIN master_items o ON o.id=b.oil_product_id
+    LEFT JOIN master_items ck ON ck.id=b.cake_product_id
+    LEFT JOIN intake i ON i.id=b.lot_id ${LOT_JOINS} ${VALUE_JOINS}`;
+
+const NUMBERS: Record<string, string> = {
+  input_qty_kg: 'Input quantity', input_moisture: 'Input moisture', oil_litres: 'Oil output',
+  cake_kg: 'Oil cake output', wastage_kg: 'Wastage', damage_qty: 'Damage quantity',
+};
+/**
+ * These columns hold numbers. Typed extras are cleaned in place ("15%", "1,200", "₹67" -> numbers, see
+ * cleanNumber); what still is not a number is refused. Returns { field, error } for the first bad one, or null.
+ */
+function notANumber(row: Record<string, any>): { field: string; error: string } | null {
+  for (const [k, label] of Object.entries(NUMBERS)) {
+    if (row[k] == null) continue;
+    row[k] = cleanNumber(row[k]);
+    if (typeof row[k] !== 'number') return { field: k, error: `${label} is not a number: "${row[k]}"` };
+  }
+  return null;
+}
+
+const MOMENTS: Record<string, string> = { started_at: 'Start', ended_at: 'End' };
+const MOMENT_FIELD: Record<string, string> = { started_at: 'start_time', ended_at: 'end_time' }; // the form field it comes from
+/** These columns hold a date + time, so other text cannot be stored. Returns a plain message, or null if fine. */
+function notAMoment(row: Record<string, any>): { field: string; error: string } | null {
+  for (const [k, label] of Object.entries(MOMENTS)) {
+    if (row[k] != null && Number.isNaN(Date.parse(String(row[k])))) return { field: MOMENT_FIELD[k], error: `${label} is not a date and time: "${row[k]}"` };
+  }
+  return null;
+}
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * Make the ledger agree with the batch. Works out what the batch should hold in stock
+ * (minus the input of its material, plus its oil and oil cake), compares it with the ledger
+ * rows already written for it, and adds a row only for each difference. Saving twice adds nothing.
+ */
+async function syncStock(c: pg.PoolClient, rec: any, allowNegative = false) {
+  const want = new Map<string, number>();
+  const add = (key: string, qty: any) => {
+    const n = Number(qty);
+    if (qty != null && n) want.set(key, round3((want.get(key) ?? 0) + n));
+  };
+  if (rec.material_id != null && rec.input_qty_kg != null) add(rawKey(rec.material_id), -Number(rec.input_qty_kg));
+  if (rec.oil_product_id != null) add(fgKey(rec.oil_product_id), rec.oil_litres);
+  if (rec.cake_product_id != null) add(fgKey(rec.cake_product_id), rec.cake_kg);
+
+  const have = new Map<string, number>();
+  const r = await c.query(
+    `SELECT item_key, SUM(qty_delta) AS q FROM stock_ledger WHERE ref_table='batches' AND ref_id=$1 GROUP BY item_key`, [rec.id]);
+  for (const row of r.rows) have.set(row.item_key, Number(row.q));
+
+  // removals first, so a refused one stops the save before anything is added
+  const keys = [...new Set([...want.keys(), ...have.keys()])].sort();
+  const diffs = keys.map((k) => ({ k, diff: round3((want.get(k) ?? 0) - (have.get(k) ?? 0)) }))
+    .filter((d) => d.diff !== 0).sort((a, b) => a.diff - b.diff);
+  for (const { k, diff } of diffs) {
+    const base = k.startsWith('raw:') ? 'issue' : 'output';
+    await postLedger(c, {
+      itemKey: k, qty: diff, moveType: have.has(k) ? `${base}_correction` : base,
+      refTable: 'batches', refId: rec.id, lotId: rec.lot_id, batchId: rec.id, note: rec.batch_no,
+      entryDate: rec.production_date,
+    }, allowNegative);
+  }
+  const status = [...want.values()].some((q) => q !== 0) ? 'posted' : 'none';
+  return status === rec.output_status ? rec : updateRow(c, 'batches', rec.id, { output_status: status });
+}
+
+/** Today's date in India, YYYY-MM-DD. */
+const todayIndia = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+
+export function productionRoutes(app: FastifyInstance) {
+  // ?from=YYYY-MM-DD&to=YYYY-MM-DD limit by production date (batches without one: the day they were entered)
+  // ?status=open|closed|draft limits by where the batch stands; status=open ignores the dates,
+  // so a batch still open from an earlier day is always listed
+  app.get('/production', async (req) => {
+    const { from, to } = req.query as any;
+    const r = await pool.query(
+      `${SELECT} WHERE ((($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)) OR $3::text = 'open')
+         AND ($3::text IS NULL OR ${BATCH_STATUS} = $3)
+       ORDER BY b.id DESC LIMIT 500`,
+      [from || null, to || null, statusOf(req.query)],
+    );
+    return r.rows;
+  });
+
+  // Totals of the batches in a period (same date rule and ?status= as the list), and the oil made per oil product.
+  // Money: output_value, seed_cost and margin (see VALUE_JOINS); unpriced_batches / uncosted_batches = batches left out
+  // of the value / the seed cost. Each oils row has price (null = no price set) and value.
+  // Quantities are summed as entered on the batches, whether or not they are in stock. No row limit.
+  // counts: how many batches of the period stand where, whatever ?status= is (for the filter chips).
+  // Open batches are the exception to the dates: status=open and counts.open cover every day.
+  app.get('/production/summary', async (req) => {
+    const q = req.query as any;
+    const [from, to] = [q?.from, q?.to].map((v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? v : null));
+    const period = `(($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2))`;
+    const where = `(${period} OR $3::text = 'open') AND ($3::text IS NULL OR ${BATCH_STATUS} = $3)`;
+    const args = [from, to, statusOf(q)];
+    const counts: Record<string, number> = { all: 0, open: 0, closed: 0, draft: 0 };
+    for (const c of (await pool.query(
+      `SELECT ${BATCH_STATUS} AS status, count(*)::int AS n, (count(*) FILTER (WHERE ${period}))::int AS in_period
+         FROM batches b WHERE ${period} OR ${BATCH_STATUS} = 'open' GROUP BY 1`, [from, to])).rows) {
+      counts[c.status] = c.n;
+      counts.all += c.in_period;
+    }
+    const t = (await pool.query(
+      `SELECT count(*)::int AS batches, SUM(b.input_qty_kg) AS input_kg, SUM(b.oil_litres) AS oil_litres,
+              SUM(b.cake_kg) AS cake_kg, SUM(b.wastage_kg) AS wastage_kg, SUM(b.total_minutes)::int AS total_minutes,
+              COALESCE(SUM(val.output_value), 0) AS output_value, COALESCE(SUM(val.seed_cost), 0) AS seed_cost,
+              (count(*) FILTER (WHERE val.unpriced))::int AS unpriced_batches,
+              (count(*) FILTER (WHERE val.uncosted))::int AS uncosted_batches
+         FROM batches b ${VALUE_JOINS} WHERE ${where}`, args)).rows[0];
+    const oils = await pool.query(
+      `SELECT b.oil_product_id, o.name AS oil_product_name, count(*)::int AS batches,
+              SUM(b.input_qty_kg) AS input_kg, SUM(b.oil_litres) AS oil_litres,
+              MAX(p.op) AS price, SUM(b.oil_litres * p.op) AS value
+         FROM batches b LEFT JOIN master_items o ON o.id=b.oil_product_id ${VALUE_JOINS}
+        WHERE ${where} AND b.oil_litres IS NOT NULL
+        GROUP BY b.oil_product_id, o.name ORDER BY o.name NULLS LAST, b.oil_product_id`, args);
+    return {
+      counts,
+      // margin = output value - seed cost, of what could be valued (the left-out counts say what could not)
+      totals: { ...t, yield_pct: yieldPct(t.oil_litres, t.input_kg), margin: Number(t.output_value) - Number(t.seed_cost) },
+      oils: oils.rows.map((x) => ({ ...x, yield_pct: yieldPct(x.oil_litres, x.input_kg) })),
+    };
+  });
+
+  // One batch, with the stock ledger rows it caused
+  app.get('/production/:id', async (req, reply) => {
+    const id = Number((req.params as any).id);
+    const rec = (await pool.query(`${SELECT} WHERE b.id=$1`, [id])).rows[0];
+    if (!rec) return reply.code(404).send({ error: 'Batch not found' });
+    const ledger = await pool.query(
+      `SELECT l.id, l.ts, l.entry_date, l.item_key, l.qty_delta, l.move_type, l.lot_id, m.name AS item_name, m.data->>'unit' AS unit
+         FROM stock_ledger l
+         LEFT JOIN master_items m ON m.id::text = split_part(l.item_key, ':', 2)
+        WHERE l.ref_table='batches' AND l.ref_id=$1 ORDER BY l.id`, [id]);
+    return { ...rec, ledger: ledger.rows };
+  });
+
+  // override: true lets stock go below zero; audit-logged
+  app.post('/production', async (req, reply) => {
+    const row = pick(req.body, COLS);
+    const override = (req.body as any)?.override === true;
+    const bad = notANumber(row) ?? notAMoment(row);
+    if (bad) return reply.code(400).send(bad);
+    return tx(async (c) => {
+      const seq = (await c.query(`SELECT nextval('batch_seq') AS n`)).rows[0].n;
+      const day = /^\d{4}-\d{2}-\d{2}/.test(String(row.production_date ?? '')) ? String(row.production_date).slice(0, 10) : todayIndia();
+      row.batch_no = `B-${day.replaceAll('-', '')}-${String(seq).padStart(3, '0')}`;
+      row.total_minutes = batchMinutes(row.start_time, row.end_time);
+      let rec = await insertRow(c, 'batches', row);
+      rec = await syncStock(c, rec, override);
+      await audit(c, undefined, override ? 'create (override)' : 'create', 'batches', rec.id, null, rec);
+      return rec;
+    });
+  });
+
+  // Send only what changes. Changing quantities, material or products corrects stock with new ledger rows.
+  app.put('/production/:id', async (req, reply) => {
+    const id = Number((req.params as any).id);
+    const row = pick(req.body, COLS);
+    // a correction that would take stock below zero is refused (409) unless override: true is sent; audit-logged
+    const override = (req.body as any)?.override === true;
+    const bad = notANumber(row) ?? notAMoment(row);
+    if (bad) return reply.code(400).send(bad);
+    return tx(async (c) => {
+      const old = (await c.query(`SELECT * FROM batches WHERE id=$1 FOR UPDATE`, [id])).rows[0];
+      if (!old) return reply.code(404).send({ error: 'Batch not found' });
+      const now = { ...old, ...row };
+      row.total_minutes = batchMinutes(now.start_time, now.end_time);
+      let rec = await updateRow(c, 'batches', id, row);
+      rec = await syncStock(c, rec, override);
+      await audit(c, undefined, override ? 'update (override)' : 'update', 'batches', id, old, rec);
+      return rec;
+    });
+  });
+}
