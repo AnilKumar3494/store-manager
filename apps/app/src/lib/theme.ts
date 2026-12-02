@@ -94,6 +94,12 @@ export const styles = StyleSheet.create({
   chip: { backgroundColor: colors.chip, paddingHorizontal: rem(0.875), paddingVertical: rem(space.sm), borderRadius: rem(radius.pill) },
   chipActive: { backgroundColor: colors.primary },
   chipLabel: { fontWeight: '600' },
+  // main tabs of a screen (above its chips): underlined labels on a bottom rule
+  screenTabs: { flexDirection: 'row', gap: rem(space.xl), borderBottomWidth: 1, borderBottomColor: colors.border },
+  screenTab: { paddingVertical: rem(space.sm), borderBottomWidth: rem(size.tabIndicator), borderBottomColor: 'transparent', marginBottom: -1 },
+  screenTabActive: { borderBottomColor: colors.primary },
+  screenTabLabel: { fontSize: rem(font.md), fontWeight: '600', color: colors.muted },
+  screenTabLabelActive: { color: colors.primary },
   // chips used as a form field: they wrap, and line up with the inputs beside them
   chipField: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.sm), minHeight: rem(size.input), alignItems: 'center' },
   // table / list

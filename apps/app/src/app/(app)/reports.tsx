@@ -1,12 +1,18 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { DateRange } from '@/lib/form';
 import { duration } from '@/lib/productionForm';
 import { styles } from '@/lib/theme';
-import { Banner, BatchName, Chips, DataList, Screen, Stat, Txt, errText, fmt, type Col } from '@/lib/ui';
+import { Banner, BatchName, Chips, DataList, Screen, Stat, Tabs, Txt, errText, fmt, type Col } from '@/lib/ui';
+
+/** The two main tabs; ?tab=sales in the link opens Sales, anything else Production. */
+const TABS = [
+  { value: 'production', label: 'Production' },
+  { value: 'sales', label: 'Sales' },
+];
 
 const VIEWS = [
   { value: 'issues', label: 'Issue register' },
@@ -81,6 +87,9 @@ function Totals({ view, t }: { view: string; t: any }) {
 }
 
 export default function Reports() {
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const tab = params.tab === 'sales' ? 'sales' : 'production';
+  const setTab = (t: string) => router.setParams({ tab: t === 'sales' ? 'sales' : undefined });
   const [view, setView] = useState('issues');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -88,9 +97,14 @@ export default function Reports() {
     queryKey: ['reports', view, from, to],
     queryFn: () => api<{ rows: any[]; totals: any }>(`/reports/${view}?from=${from}&to=${to}`),
     staleTime: 0,
+    enabled: tab === 'production', // the Sales tab fetches nothing
   });
   return (
-    <Screen title="Reports" subtitle="Production registers, from the batches entered. Leave the dates empty to see everything.">
+    <Screen title="Reports" subtitle={tab === 'sales'
+      ? 'Production and sales reports.'
+      : 'Production and sales reports. Leave the dates empty to see everything.'}>
+      <Tabs options={TABS} value={tab} onChange={setTab} />
+      {tab === 'sales' ? <Txt muted>Sales reports will appear here once the Sales module is built.</Txt> : <>
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
       <Chips options={VIEWS} value={view} onChange={setView} />
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
@@ -98,6 +112,7 @@ export default function Reports() {
       <DataList rows={error ? [] : data?.rows} cols={COLS[view]}
         onPress={view === 'ganuga' ? undefined : (r) => router.navigate(`/production/${r.id}` as any)}
         empty={view === 'wastage' ? 'No wastage or damage in this period.' : 'No batches in this period.'} />
+      </>}
     </Screen>
   );
 }

@@ -158,6 +158,23 @@ export function Chips({ options, value, onChange }: {
   );
 }
 
+/** The main switch of a screen (bigger than Chips, underlined): same props as Chips. */
+export function Tabs({ options, value, onChange }: {
+  options: { value: string; label: string }[]; value: string; onChange: (v: string) => void;
+}) {
+  return (
+    <View style={styles.screenTabs}>
+      {options.map((o) => (
+        <Pressable key={o.value} onPress={() => onChange(o.value)} accessibilityRole="tab"
+          accessibilityState={{ selected: value === o.value }}
+          style={[styles.screenTab, value === o.value && styles.screenTabActive]}>
+          <Text style={[styles.screenTabLabel, value === o.value && styles.screenTabLabelActive]}>{o.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 export interface Col {
   key: string;
   label: string;
