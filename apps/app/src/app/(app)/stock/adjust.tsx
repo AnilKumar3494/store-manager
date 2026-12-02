@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ADJUST_KINDS, ADJUST_REASONS, MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
-import { FormFields, useValues, type Choice, type FieldDef } from '@/lib/form';
+import { BadFieldContext, FormFields, useBadField, useValues, type Choice, type FieldDef } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
 import { Banner, Btn, Card, Screen, Txt, errText, fmt, today, type Tone } from '@/lib/ui';
 
@@ -29,6 +29,7 @@ export default function StockAdjust() {
     kind: 'damage', qty: '', date: today(), reason: '', note: '',
   });
   const [error, setError] = useState('');
+  const bad = useBadField(); // the field a refused save names turns red
   const [done, setDone] = useState<{ tone: 'ok' | 'info'; text: string } | null>(null);
   const [short, setShort] = useState<any>(null); // the 409 body when stock would go below zero
 
@@ -48,6 +49,7 @@ export default function StockAdjust() {
 
   const change = (k: string, x: any) => {
     setShort(null);
+    bad.clear(k);
     if (k === 'item_key') { setAll((p) => ({ ...p, item_key: x, lot_id: firstLot(x), group: x ? groupOf(x) : p.group })); return; }
     // another group: the item picked from the old one no longer fits
     if (k === 'group') { setAll((p) => ({ ...p, group: x, ...(x && p.item_key && groupOf(p.item_key) !== x ? { item_key: '', lot_id: '' } : {}) })); return; }
@@ -99,9 +101,9 @@ export default function StockAdjust() {
       });
       setAll((p) => ({ ...p, qty: '', reason: '', note: '' }));
     },
-    onError: (e: any) => (e?.data?.code === 'INSUFFICIENT_STOCK' ? setShort(e.data) : setError(errText(e))),
+    onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(e.data); else { setError(errText(e)); bad.show(e); } },
   });
-  const submit = (override: boolean) => { setError(''); setShort(null); setDone(null); save.mutate(override); };
+  const submit = (override: boolean) => { setError(''); bad.clear(); setShort(null); setDone(null); save.mutate(override); };
 
   return (
     <Screen title="Damage / adjustment" subtitle="Writes one row to the stock ledger. Nothing is required."
@@ -121,7 +123,9 @@ export default function StockAdjust() {
         </Banner>
       ) : null}
       <Card style={styles.formCard}>
-        <FormFields fields={fields} values={v} onChange={change} />
+        <BadFieldContext.Provider value={bad.bad}>
+          <FormFields fields={fields} values={v} onChange={change} />
+        </BadFieldContext.Provider>
         <View style={styles.screenActions}>
           <Btn label="Save" loading={save.isPending} onPress={() => submit(false)} />
           {v.item_key ? (

@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
-import { useValues } from '@/lib/form';
+import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { IntakeForm, intakeValues } from '@/lib/intakeForm';
 import { colors, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, DataList, Screen, Txt, dateStr, dateTime, errText, fmt, statusTone, type Col } from '@/lib/ui';
@@ -25,6 +25,7 @@ export default function IntakeDetail() {
   const [v, set, setAll] = useValues(intakeValues());
   const [files, setFiles] = useState<any[]>([]);
   const [error, setError] = useState('');
+  const bad = useBadField(); // the field a refused save names turns red
   const [saved, setSaved] = useState(false);
   const [notice, setNotice] = useState('');
   useEffect(() => { if (data) { setAll(intakeValues(data)); setFiles(data.files ?? []); } }, [data]);
@@ -34,9 +35,9 @@ export default function IntakeDetail() {
   const save = useMutation({
     mutationFn: (override: boolean) => api(`/intake/${id}`, { method: 'PUT', body: { ...v, override } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['intake'] }); setSaved(true); },
-    onError: (e: any) => (e?.data?.code === 'INSUFFICIENT_STOCK' ? setShort(errText(e)) : setError(errText(e))),
+    onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(errText(e)); else { setError(errText(e)); bad.show(e); } },
   });
-  const submit = (override: boolean) => { setError(''); setShort(''); setSaved(false); setNotice(''); save.mutate(override); };
+  const submit = (override: boolean) => { setError(''); bad.clear(); setShort(''); setSaved(false); setNotice(''); save.mutate(override); };
 
   const back = <Btn label="Back" kind="ghost" onPress={() => router.navigate('/intake' as any)} />;
   if (loadError) return <Screen title="Intake entry" actions={back}><Banner tone="bad">{errText(loadError)}</Banner></Screen>;
@@ -64,12 +65,14 @@ export default function IntakeDetail() {
         </Banner>
       ) : null}
 
+      <BadFieldContext.Provider value={bad.bad}>
       <Card style={styles.formCard}>
-        <IntakeForm values={v} onChange={(k, x) => { setSaved(false); set(k, x); }} intakeId={id} files={files} onFiles={setFiles} />
+        <IntakeForm values={v} onChange={(k, x) => { setSaved(false); bad.clear(k); set(k, x); }} intakeId={id} files={files} onFiles={setFiles} />
         <View style={styles.screenActions}>
           <Btn label="Save changes" loading={save.isPending} onPress={() => submit(false)} />
         </View>
       </Card>
+      </BadFieldContext.Provider>
 
       {ledger.length ? (
         <>

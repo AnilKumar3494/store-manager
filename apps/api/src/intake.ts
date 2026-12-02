@@ -2,7 +2,7 @@
 // Stock: an entry counts in stock only while its quality status is Accepted.
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
-import { INTAKE_REF, intakeNet, intakeTotal, rawKey } from '@oilstore/shared';
+import { INTAKE_REF, intakeNet, intakeTotal, rawKey, cleanNumber } from '@oilstore/shared';
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 
@@ -31,10 +31,15 @@ const DAY = `COALESCE(i.purchase_date, (i.created_at AT TIME ZONE 'Asia/Kolkata'
 const NUMBERS: Record<string, string> = {
   qty_kg: 'Supplier weight', net_kg: 'Measured weight', rate_per_kg: 'Rate per kg', moisture_pct: 'Moisture %',
 };
-/** These columns hold numbers, so text like 'abc' cannot be stored. Returns a plain message, or null if fine. */
-function notANumber(row: Record<string, any>): string | null {
+/**
+ * These columns hold numbers. Typed extras are cleaned in place ("15%", "1,200", "₹67" -> numbers, see
+ * cleanNumber); what still is not a number is refused. Returns { field, error } for the first bad one, or null.
+ */
+function notANumber(row: Record<string, any>): { field: string; error: string } | null {
   for (const [k, label] of Object.entries(NUMBERS)) {
-    if (row[k] != null && !Number.isFinite(Number(row[k]))) return `${label} is not a number: "${row[k]}"`;
+    if (row[k] == null) continue;
+    row[k] = cleanNumber(row[k]);
+    if (typeof row[k] !== 'number') return { field: k, error: `${label} is not a number: "${row[k]}"` };
   }
   return null;
 }
@@ -107,7 +112,7 @@ export function intakeRoutes(app: FastifyInstance) {
     const override = (req.body as any)?.override === true;
     const fileIds = [(req.body as any)?.file_ids].flat().map(Number).filter(Number.isInteger);
     const bad = notANumber(row);
-    if (bad) return reply.code(400).send({ error: bad });
+    if (bad) return reply.code(400).send(bad);
     return tx(async (c) => {
       const seq = (await c.query(`SELECT nextval('lot_seq') AS n`)).rows[0].n;
       row.lot_no = `LOT-${String(seq).padStart(4, '0')}`;
@@ -129,7 +134,7 @@ export function intakeRoutes(app: FastifyInstance) {
     // a correction that would take stock below zero is refused (409) unless override: true is sent; audit-logged
     const override = (req.body as any)?.override === true;
     const bad = notANumber(row);
-    if (bad) return reply.code(400).send({ error: bad });
+    if (bad) return reply.code(400).send(bad);
     return tx(async (c) => {
       const old = (await c.query(`SELECT * FROM intake WHERE id=$1 FOR UPDATE`, [id])).rows[0];
       if (!old) return reply.code(404).send({ error: 'Intake entry not found' });

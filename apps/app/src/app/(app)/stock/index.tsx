@@ -105,7 +105,10 @@ export default function Stock() {
 
   const cols: Col[] = [
     { key: 'name', label: 'Item', flex: 2, primary: true, render: (r) => (
-      <Txt bold>{open === r.item_key ? '▾ ' : '▸ '}{r.name}{r.active === false ? ' (inactive)' : ''}</Txt>) },
+      // inactive items and ones missing from master data in caution yellow
+      <Txt bold color={r.active === false || r.known === false ? colors.warn : undefined}>
+        {open === r.item_key ? '▾ ' : '▸ '}{r.name}{r.active === false ? ' (inactive)' : ''}
+      </Txt>) },
     // the type only says something where both kinds are listed together
     ...(filter === 'all' || filter === 'low' ? [{ key: 'group', label: 'Type', render: (r: any) => (
       <Txt muted>{r.group === 'raw' ? 'Raw material' : 'Finished goods'}</Txt>) }] : []),

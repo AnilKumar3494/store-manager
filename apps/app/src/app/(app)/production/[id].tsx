@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
-import { useValues } from '@/lib/form';
+import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { ProductionForm, batchBody, productionValues } from '@/lib/productionForm';
 import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, BatchStatus, Btn, Card, DataList, KV, Screen, Txt, dateTime, errText, fmt, money, type Col } from '@/lib/ui';
@@ -59,6 +59,7 @@ export default function ProductionDetail() {
   const { data, error: loadError } = useQuery({ queryKey: ['production', 'one', id], queryFn: () => api(`/production/${id}`) });
   const [v, set, setAll] = useValues(productionValues());
   const [error, setError] = useState('');
+  const bad = useBadField(); // the field a refused save names turns red
   const [saved, setSaved] = useState(false);
   useEffect(() => { if (data) setAll(productionValues(data)); }, [data]);
 
@@ -67,9 +68,9 @@ export default function ProductionDetail() {
   const save = useMutation({
     mutationFn: (override: boolean) => api(`/production/${id}`, { method: 'PUT', body: { ...batchBody(v, data), override } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['production'] }); qc.invalidateQueries({ queryKey: ['stock'] }); setSaved(true); },
-    onError: (e: any) => (e?.data?.code === 'INSUFFICIENT_STOCK' ? setShort(errText(e)) : setError(errText(e))),
+    onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(errText(e)); else { setError(errText(e)); bad.show(e); } },
   });
-  const submit = (override: boolean) => { setError(''); setShort(''); setSaved(false); save.mutate(override); };
+  const submit = (override: boolean) => { setError(''); bad.clear(); setShort(''); setSaved(false); save.mutate(override); };
 
   const back = <Btn label="Back" kind="ghost" onPress={() => router.navigate('/production' as any)} />;
   if (loadError) return <Screen title="Production batch" actions={back}><Banner tone="bad">{errText(loadError)}</Banner></Screen>;
@@ -99,12 +100,14 @@ export default function ProductionDetail() {
         </Banner>
       ) : null}
 
+      <BadFieldContext.Provider value={bad.bad}>
       <Card style={styles.formCard}>
-        <ProductionForm values={v} saved={data} onChange={(k, x) => { setSaved(false); set(k, x); }} />
+        <ProductionForm values={v} saved={data} onChange={(k, x) => { setSaved(false); bad.clear(k); set(k, x); }} />
         <View style={styles.screenActions}>
           <Btn label="Save changes" loading={save.isPending} onPress={() => submit(false)} />
         </View>
       </Card>
+      </BadFieldContext.Provider>
 
       <BatchValue b={data} />
 

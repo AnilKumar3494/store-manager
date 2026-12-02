@@ -118,7 +118,8 @@ export default function Masters() {
           { key: 'location', label: 'Village / City', render: (r: any) => <Txt muted>{r.data?.location || '-'}</Txt> },
         ] : [{ key: 'details', label: 'Details', flex: 2, render: (r: any) => <Txt muted>{details(r)}</Txt> }]),
         { key: 'active', label: 'Status', render: (r) => (
-          <Btn small kind="ghost" label={r.active ? 'Active' : 'Inactive'} onPress={() => toggle.mutate(r)} />) },
+          // inactive in caution yellow, so it stands out from the active ones; tapping switches it
+          <Btn small kind={r.active ? 'ghost' : 'caution'} label={r.active ? 'Active' : 'Inactive'} onPress={() => toggle.mutate(r)} />) },
       ]} />
     </Screen>
   );

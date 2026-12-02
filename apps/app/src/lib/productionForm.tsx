@@ -1,8 +1,9 @@
 // Shared by the new-batch and detail screens of Production. Nothing is required.
 import React from 'react';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { GRADES, batchMinutes, rawKey, yieldPct } from '@oilstore/shared';
+import { GRADES, batchMinutes, cleanNumber, rawKey, yieldPct } from '@oilstore/shared';
 import { api } from './api';
 import { FormFields, useMasters, type Choice, type FieldDef } from './form';
 import { colors, styles } from './theme';
@@ -145,6 +146,25 @@ export function ProductionForm({ values, onChange, saved }: {
     return m.length === 1 ? m[0].id : '';
   };
 
+  // What the picked lot holds before and after this batch. On a saved batch the lot's figure already has this
+  // batch's own earlier use taken out, so that is added back first (its stock rows against this lot).
+  const lotHint = ((): Partial<FieldDef> | null => {
+    if (!stock || !set(values.lot_id)) return null;
+    const unit = owner(values.lot_id)?.unit || 'kg';
+    const taken = -(saved?.ledger ?? [])
+      .filter((r: any) => String(r.item_key).startsWith('raw:') && same(r.lot_id, values.lot_id))
+      .reduce((s: number, r: any) => s + Number(r.qty_delta), 0);
+    const before = Math.round(((picked?.balance ?? 0) + taken) * 1000) / 1000; // a lot not listed has none left
+    const input = Number(cleanNumber(values.input_qty_kg));
+    if (!set(values.input_qty_kg) || !Number.isFinite(input)) return { hint: `This lot has ${fmt(before, 3)} ${unit} left` };
+    const after = Math.round((before - input) * 1000) / 1000;
+    return after < 0
+      ? { hint: `This lot has ${fmt(before, 3)} ${unit} left: ${fmt(-after, 3)} ${unit} more than it holds`, warn: true }
+      : { hint: `This lot has ${fmt(before, 3)} ${unit} left · ${fmt(after, 3)} ${unit} after this batch` };
+  })();
+  // a product added from this form with "+ Add new…" is set up to fit: its type, and the batch's material
+  const newProduct = (type: string) => ({ product_type: type, ...(set(values.material_id) ? { material_id: values.material_id } : {}) });
+
   // the fields of a section, with the choices and hints that depend on what is picked
   const live = (list: FieldDef[]) => list.map((f): FieldDef => {
     if (f.key === 'lot_id') {
@@ -155,9 +175,9 @@ export function ProductionForm({ values, onChange, saved }: {
           : set(values.material_id) ? 'No lot of this material has stock left.' : 'No lot has stock left.',
       };
     }
-    if (f.key === 'input_qty_kg' && picked) return { ...f, hint: `This lot has ${left(picked, owner(values.lot_id)?.unit)}` };
-    if (f.key === 'oil_product_id') return { ...f, choices: productChoices('oil', values.oil_product_id) };
-    if (f.key === 'cake_product_id') return { ...f, choices: productChoices('cake', values.cake_product_id) };
+    if (f.key === 'input_qty_kg' && lotHint) return { ...f, ...lotHint };
+    if (f.key === 'oil_product_id') return { ...f, choices: productChoices('oil', values.oil_product_id), master: 'product', addData: newProduct('oil') };
+    if (f.key === 'cake_product_id') return { ...f, choices: productChoices('cake', values.cake_product_id), master: 'product', addData: newProduct('cake') };
     return f;
   });
   const section = (list: FieldDef[], pairs = false) => <FormFields fields={live(list)} values={values} onChange={change} pairs={pairs} />;
@@ -211,7 +231,10 @@ export function ProductionForm({ values, onChange, saved }: {
       {section(outputFields, true)}
 
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Wastage and Remarks</Txt>
-      <Txt muted>For the record only: wastage and damage do not change stock. To take damaged stock out, use Stock &gt; Adjust.</Txt>
+      <Txt muted>
+        For the record only: wastage and damage do not change stock. To take damaged stock out, use{' '}
+        <Text style={styles.link} accessibilityRole="link" onPress={() => router.push('/stock/adjust' as any)}>Stock &gt; Adjust</Text>.
+      </Txt>
       {section(wastageFields)}
       <View style={styles.statRow}>
         <Stat label="Total production time" value={duration(batchMinutes(values.start_time, values.end_time))} />

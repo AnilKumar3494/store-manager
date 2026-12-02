@@ -20,7 +20,10 @@ export const colors = {
   primaryDark: '#154A37',
   accent: '#C98A0B',
   danger: '#B3261E',
+  dangerSoft: '#FDF3F2', // behind a field the last save was refused for
+  overlay: 'rgba(0,0,0,0.35)', // behind a small window over a screen
   warn: '#B26A00',
+  warnSoft: '#FBEBCF', // behind caution text and badges
   ok: '#1E7B4B',
   info: '#255A8F',
   border: '#DCE2D8',
@@ -57,7 +60,7 @@ export const space = { xs: 0.25, sm: 0.5, md: 0.75, lg: 1, xl: 1.5, page: 6 };
 export const radius = { sm: 0.5, md: 0.625, pill: 1.25 };
 /** Fixed component sizes (rem) */
 export const size = {
-  control: 2.5, input: 2.625, sidebar: 14.5, sidebarSlim: 11.5, contentMax: 73.75,
+  control: 2.5, input: 2.625, modal: 28, sidebar: 14.5, sidebarSlim: 11.5, contentMax: 73.75,
   statMin: 8.75, statBasis: 9.375, fieldBasis: 13.75, tabIndicator: 0.1875, multiline: 4.5,
   colMin: 5, cardMin: 16, photo: 7, detailName: 8, detailNameLong: 16,
 };
@@ -99,6 +102,9 @@ export const styles = StyleSheet.create({
   },
   btnSmall: { paddingVertical: rem(0.4375), paddingHorizontal: rem(space.md) },
   btnGhost: { borderWidth: 1, borderColor: colors.primary },
+  btnCaution: { borderWidth: 1, borderColor: colors.warn },
+  // a link inside a line of text
+  link: { color: colors.primary, fontWeight: '700', textDecorationLine: 'underline' },
   btnLabel: { fontWeight: '600', fontSize: rem(font.md) },
   btnLabelSmall: { fontSize: rem(font.sm) },
   // badge
@@ -174,6 +180,13 @@ export const styles = StyleSheet.create({
     paddingVertical: rem(0.625), fontSize: rem(font.md), color: colors.text, backgroundColor: colors.white,
     minHeight: rem(size.input),
   },
+  // small window over a screen (e.g. adding a master item from a form)
+  modalBack: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'center', alignItems: 'center', padding: rem(space.lg) },
+  modalBox: { width: '100%', maxWidth: rem(size.modal) },
+  // a field the last save was refused for: red border (thicker, so it shows without colour too) and red message
+  inputBad: { borderColor: colors.danger, borderWidth: 2, backgroundColor: colors.dangerSoft },
+  fieldError: { color: colors.danger, fontSize: rem(font.xs), fontWeight: '700' },
+  fieldWarn: { color: colors.warn, fontSize: rem(font.xs), fontWeight: '700' },
   dateRange: { flexDirection: 'row', gap: rem(space.sm), flexWrap: 'wrap' },
   inputMultiline: { minHeight: rem(size.multiline), textAlignVertical: 'top' },
   // form

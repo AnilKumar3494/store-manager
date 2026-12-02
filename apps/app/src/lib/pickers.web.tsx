@@ -6,10 +6,10 @@ import { styles, webControl } from './theme';
 import { Btn, Field, toHm } from './ui';
 import type { PickerProps } from './pickers';
 
-function PickerField({ type, label, hint, value, onChange, now }: PickerProps & { type: 'date' | 'time' }) {
+function PickerField({ type, label, hint, value, onChange, now, error }: PickerProps & { type: 'date' | 'time' }) {
   const input = <input type={type} value={value ?? ''} onChange={(e) => onChange(e.target.value)} style={webControl} />;
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} error={error}>
       {now ? (
         <View style={styles.pickerRow}>
           <View style={styles.fill}>{input}</View>

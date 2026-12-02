@@ -2,7 +2,7 @@
 // Closing stock is never stored; it is always the sum of an item's ledger rows.
 import type { FastifyInstance } from 'fastify';
 import { audit, pool, tx, type Db } from './db.js';
-import { INTAKE_REF } from '@oilstore/shared';
+import { INTAKE_REF, cleanNumber } from '@oilstore/shared';
 import { balanceOf, postLedger } from './ledger.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
 import { BATCH_NAME } from './production.js';
@@ -143,11 +143,12 @@ export function stockRoutes(app: FastifyInstance) {
   app.post('/stock/adjust', async (req, reply) => {
     const b = (req.body ?? {}) as any;
     const override = b.override === true;
-    if (!isBlank(b.qty) && !Number.isFinite(Number(b.qty))) {
-      return reply.code(400).send({ error: `Quantity is not a number: "${b.qty}"` });
+    b.qty = cleanNumber(b.qty); // "15 kg", "1,200" -> numbers
+    if (!isBlank(b.qty) && typeof b.qty !== 'number') {
+      return reply.code(400).send({ field: 'qty', error: `Quantity is not a number: "${b.qty}"` });
     }
     if (!isBlank(b.lot_id) && !Number.isInteger(Number(b.lot_id))) {
-      return reply.code(400).send({ error: `Lot is not a lot: "${b.lot_id}"` });
+      return reply.code(400).send({ field: 'lot_id', error: `Lot is not a lot: "${b.lot_id}"` });
     }
     const lotId = isBlank(b.lot_id) ? null : Number(b.lot_id);
     const count = b.kind === 'count';
@@ -185,7 +186,7 @@ export function stockRoutes(app: FastifyInstance) {
         return { saved: true, row, balance_before: before, balance: after, override: forced };
       });
     } catch (e: any) {
-      if (e?.code === '22007' || e?.code === '22008') return reply.code(400).send({ error: `Date is not a date: "${b.date}"` });
+      if (e?.code === '22007' || e?.code === '22008') return reply.code(400).send({ field: 'date', error: `Date is not a date: "${b.date}"` });
       throw e;
     }
   });

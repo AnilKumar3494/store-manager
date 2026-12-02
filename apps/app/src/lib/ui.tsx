@@ -85,24 +85,25 @@ export function Screen({ title, subtitle, actions, children }: {
   );
 }
 
-type BtnKind = 'primary' | 'ghost' | 'danger' | 'accent';
+// caution: yellow outline on a soft yellow, for something to look at (e.g. an inactive item)
+type BtnKind = 'primary' | 'ghost' | 'danger' | 'accent' | 'caution';
 export function Btn({ label, onPress, kind = 'primary', small, disabled, loading, style }: {
   label: string; onPress?: () => void; kind?: BtnKind; small?: boolean; disabled?: boolean; loading?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const bg = { primary: colors.primary, ghost: 'transparent', danger: colors.danger, accent: colors.accent }[kind];
-  const fg = kind === 'ghost' ? colors.primary : colors.white;
+  const bg = { primary: colors.primary, ghost: 'transparent', danger: colors.danger, accent: colors.accent, caution: colors.warnSoft }[kind];
+  const fg = kind === 'ghost' ? colors.primary : kind === 'caution' ? colors.warn : colors.white;
   return (
     <Pressable onPress={onPress} disabled={disabled || loading}
       style={({ pressed }) => [styles.btn, small && styles.btnSmall, { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.8 : 1 },
-        kind === 'ghost' && styles.btnGhost, style]}>
+        kind === 'ghost' && styles.btnGhost, kind === 'caution' && styles.btnCaution, style]}>
       {loading ? <ActivityIndicator color={fg} /> : <Text style={[styles.btnLabel, small && styles.btnLabelSmall, { color: fg }]}>{label}</Text>}
     </Pressable>
   );
 }
 
 export const tones = {
-  ok: ['#DDF1E6', colors.ok], warn: ['#FBEBCF', colors.warn], bad: ['#F8DEDB', colors.danger],
+  ok: ['#DDF1E6', colors.ok], warn: [colors.warnSoft, colors.warn], bad: ['#F8DEDB', colors.danger],
   info: ['#E1ECF7', colors.info], neutral: [colors.chip, colors.muted],
 } as const;
 export type Tone = keyof typeof tones;
@@ -277,25 +278,30 @@ export function KV({ label, value }: { label: string; value: React.ReactNode }) 
   );
 }
 
-/** Label above, control in the middle, optional hint below. Every form control sits in one of these. */
-export function Field({ label, hint, wide, children }: {
-  label?: string; hint?: string; wide?: boolean; children: React.ReactNode;
+/**
+ * Label above, control in the middle, optional hint below. Every form control sits in one of these.
+ * `error`: why the last save was refused for this field, shown in red in place of the hint.
+ * `warn`: the hint is a caution (shown in yellow), e.g. more than a lot holds.
+ */
+export function Field({ label, hint, wide, error, warn, children }: {
+  label?: string; hint?: string; wide?: boolean; error?: string; warn?: boolean; children: React.ReactNode;
 }) {
   return (
     <View style={[styles.field, wide && styles.fieldWide]}>
       {label ? <Txt muted size={font.sm}>{label}</Txt> : null}
       {children}
-      {hint ? <Txt muted size={font.xs}>{hint}</Txt> : null}
+      {error ? <Text style={styles.fieldError}>{error}</Text>
+        : hint ? (warn ? <Text style={styles.fieldWarn}>{hint}</Text> : <Txt muted size={font.xs}>{hint}</Txt>) : null}
     </View>
   );
 }
 
-export function Input(props: React.ComponentProps<typeof TextInput> & { label?: string; hint?: string; wide?: boolean }) {
-  const { label, hint, wide, style, ...rest } = props;
+export function Input(props: React.ComponentProps<typeof TextInput> & { label?: string; hint?: string; wide?: boolean; error?: string; warn?: boolean }) {
+  const { label, hint, wide, error, warn, style, ...rest } = props;
   return (
-    <Field label={label} hint={hint} wide={wide}>
+    <Field label={label} hint={hint} wide={wide} error={error} warn={warn}>
       <TextInput placeholderTextColor={colors.placeholder} {...rest}
-        style={[styles.input, rest.multiline && styles.inputMultiline, style]} />
+        style={[styles.input, rest.multiline && styles.inputMultiline, error ? styles.inputBad : null, style]} />
     </Field>
   );
 }

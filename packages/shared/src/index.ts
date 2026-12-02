@@ -116,3 +116,22 @@ export function yieldPct(output: any, input: any): number | null {
   const o = numOrNull(output), i = numOrNull(input);
   return o != null && i ? Math.round((o / i) * 10000) / 100 : null;
 }
+
+/**
+ * A number as people type it: "15%", "₹1,200", "Rs. 67", "945 kg", "1,20,000" all give a number.
+ * Commas are taken only as thousands separators (Indian 1,20,000 or 1,200,000), so "12,5" is NOT read
+ * as 12.5 or 125: it stays text and is refused. Anything else that is not a plain decimal number
+ * (two dots, "1e3", "0x10", "12-15", words) is returned unchanged, also to be refused.
+ * Empty stays empty (null / undefined / '').
+ */
+export function cleanNumber(v: any): any {
+  if (v === null || v === undefined || v === '' || typeof v === 'number') return v;
+  let s = String(v).trim().replace(/\s+/g, '');
+  if (s === '') return '';
+  s = s.replace(/^(₹|rs\.?|inr)/i, '').replace(/(%|kgs?|kilos?)$/i, '');
+  if (s.includes(',')) {
+    if (!/^-?(\d{1,3}(,\d{3})+|\d{1,2}(,\d{2})*,\d{3})(\.\d+)?$/.test(s)) return v;
+    s = s.replace(/,/g, '');
+  }
+  return /^-?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : v;
+}

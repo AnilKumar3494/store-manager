@@ -14,6 +14,8 @@ export interface PickerProps {
   onChange: (v: string) => void;
   /** Time fields only: a "Now" button beside the field that fills in the device's current time. */
   now?: boolean;
+  /** Why the last save was refused for this field (shown in red). */
+  error?: string;
 }
 
 type Mode = 'date' | 'time';
@@ -28,7 +30,7 @@ const toDate = (mode: Mode, value?: string | null): Date => {
   return d;
 };
 
-function PickerField({ mode, label, hint, value, onChange, now }: PickerProps & { mode: Mode }) {
+function PickerField({ mode, label, hint, value, onChange, now, error }: PickerProps & { mode: Mode }) {
   const [open, setOpen] = useState(false); // iOS only; Android opens a system dialog
   const pick = (d: Date) => onChange(mode === 'date' ? toYmd(d) : toHm(d));
 
@@ -43,7 +45,7 @@ function PickerField({ mode, label, hint, value, onChange, now }: PickerProps & 
   };
 
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} error={error}>
       <View style={styles.pickerRow}>
         <Pressable onPress={press} style={[styles.pickerBox, styles.pickerPad, styles.fill]}>
           <Txt color={value ? colors.text : colors.placeholder}>{value || (mode === 'date' ? 'Select date' : 'Select time')}</Txt>

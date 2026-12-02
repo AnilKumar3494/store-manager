@@ -1,12 +1,13 @@
 // Shared by the new-entry and detail screens of Raw material intake. Nothing is required.
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Image, Linking, Platform, Pressable, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { GRADES, QUALITY_STATUSES, intakeDiff, intakeNet, intakeTotal } from '@oilstore/shared';
 import { api, apiBase } from './api';
 import { FormFields, useMasters, type FieldDef } from './form';
 import { colors, styles } from './theme';
-import { Banner, Btn, Field, Stat, Txt, errText, fmt, money, statusTone } from './ui';
+import { Banner, Btn, Field, Stat, Txt, dateStr, errText, fmt, money, statusTone } from './ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 
@@ -15,14 +16,19 @@ export const purchaseFields: FieldDef[] = [
   { key: 'invoice_no', label: 'Invoice number' },
 ];
 
+// The supplier comes first: picking one copies the rest of this section from that supplier's last intake.
 export const materialFields: FieldDef[] = [
+  { key: 'supplier_id', label: 'Supplier', type: 'master', master: 'supplier', hint: 'Fills the rest from this supplier\'s last intake' },
+  { key: 'supplier_location', label: 'Supplier location' },
   { key: 'material_id', label: 'Raw material', type: 'master', master: 'material' },
   { key: 'grade', label: 'Grade', type: 'select', choices: choice(GRADES) },
   { key: 'rate_per_kg', label: 'Rate per kg (₹)', type: 'number' },
-  { key: 'supplier_id', label: 'Supplier', type: 'master', master: 'supplier' },
-  { key: 'supplier_location', label: 'Supplier location' },
   { key: 'location_id', label: 'Storage location', type: 'master', master: 'location' },
 ];
+
+// What a supplier's last intake fills in, and what a material's last purchase from that supplier fills in
+const FROM_SUPPLIER = ['supplier_location', 'material_id', 'grade', 'rate_per_kg', 'location_id'];
+const FROM_MATERIAL = ['grade', 'rate_per_kg'];
 
 export const weightFields: FieldDef[] = [
   { key: 'qty_kg', label: 'Supplier weight (kg)', type: 'number', hint: 'What the supplier says was sent' },
@@ -139,14 +145,45 @@ export function IntakeForm({ values, onChange, intakeId, files, onFiles }: {
   intakeId?: string | number | null; files: any[]; onFiles: (files: any[]) => void;
 }) {
   const { data: suppliers } = useMasters('supplier');
+  // earlier entries, newest first, to copy from
+  const { data: recent } = useQuery({ queryKey: ['intake', 'recent'], queryFn: () => api<any[]>('/intake'), staleTime: 60_000 });
+  // fields this form filled in by itself, with the value it put there. A field the user changes leaves this list,
+  // so picking another supplier or material replaces only what the form filled, never what was typed.
+  const auto = useRef<Record<string, any>>({});
+  const [copied, setCopied] = useState<any>(null); // the entry the supplier's details were copied from
+
+  const same = (a: any, b: any) => isSet(a) && String(a) === String(b);
+  const lastOf = (supplierId: any, materialId?: any) => (recent ?? []).find((r) =>
+    !same(r.id, intakeId) && same(r.supplier_id, supplierId) && (materialId === undefined || same(r.material_id, materialId)));
+
   const change = (key: string, v: any) => {
     onChange(key, v);
-    // picking a supplier fills its village / city, if that is still empty
-    if (key === 'supplier_id' && !values.supplier_location) {
-      const loc = suppliers?.find((s) => String(s.id) === String(v))?.data?.location;
-      if (loc) onChange('supplier_location', loc);
+    delete auto.current[key]; // typed or picked by the user: never replaced by itself
+    // fill a field only while it is empty or still holds what the form put there
+    const fill = (k: string, x: any) => {
+      const mine = !isSet(values[k]) || (k in auto.current && same(auto.current[k], values[k]));
+      if (!mine) return;
+      const val = isSet(x) ? x : '';
+      if (String(val) !== String(values[k] ?? '')) onChange(k, val);
+      if (isSet(val)) auto.current[k] = val; else delete auto.current[k];
+    };
+    if (key === 'supplier_id') {
+      const last = isSet(v) ? lastOf(v) : undefined;
+      setCopied(last ?? null);
+      // its village / city from master data first, else where it was last time
+      const loc = suppliers?.find((s) => same(s.id, v))?.data?.location;
+      for (const k of FROM_SUPPLIER) fill(k, k === 'supplier_location' ? loc || last?.[k] : last?.[k]);
+    }
+    if (key === 'material_id' && isSet(values.supplier_id)) {
+      // another material: its grade and rate from the last time it came from this supplier (none = cleared, if the form filled them)
+      const last = isSet(v) ? lastOf(values.supplier_id, v) : undefined;
+      for (const k of FROM_MATERIAL) fill(k, last?.[k]);
     }
   };
+  const supplierHint = copied
+    ? `Copied from its last intake (${dateStr(copied.purchase_date ?? copied.created_at)}, ${copied.lot_no}). Change anything that is different.`
+    : undefined;
+  const fields = supplierHint ? materialFields.map((f) => (f.key === 'supplier_id' ? { ...f, hint: supplierHint } : f)) : materialFields;
   const diff = intakeDiff(values);
   return (
     <>
@@ -158,7 +195,7 @@ export function IntakeForm({ values, onChange, intakeId, files, onFiles }: {
       <FormFields fields={purchaseFields} values={values} onChange={change} />
 
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Raw Material Details</Txt>
-      <FormFields fields={materialFields} values={values} onChange={change} />
+      <FormFields fields={fields} values={values} onChange={change} />
 
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Weight Information</Txt>
       <FormFields fields={weightFieldsFor(values)} values={values} onChange={change} />

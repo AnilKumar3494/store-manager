@@ -7,13 +7,14 @@ import { Txt, useTablet, useWide } from '@/lib/ui';
 
 interface NavItem { href: string; label: string; tab?: boolean; short?: string } // short: the label on the phone tab bar
 
-// Phone tab bar (store manager): Intake, Stock, Production, then More with everything else.
+// Menu order (the user, 2026-12-02): Production, Raw Material Intake, Reports, Stock, Dashboard, Master Data.
+// Phone tab bar: the `tab` items in this order (Production, Intake, Stock), then More with everything else.
 export const NAV: NavItem[] = [
-  { href: '/dashboard', label: 'Dashboard' },
-  { href: '/intake', label: 'Raw Material Intake', short: 'Intake', tab: true },
-  { href: '/stock', label: 'Stock', tab: true },
   { href: '/production', label: 'Production', tab: true },
+  { href: '/intake', label: 'Raw Material Intake', short: 'Intake', tab: true },
   { href: '/reports', label: 'Reports' },
+  { href: '/stock', label: 'Stock', tab: true },
+  { href: '/dashboard', label: 'Dashboard' },
   { href: '/masters', label: 'Master Data' },
 ];
 // Dashboard, Sales, Daily closing and Audit log were "Coming soon" placeholders, taken out on 2026-11-18 until they are built.

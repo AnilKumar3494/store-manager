@@ -2,7 +2,7 @@
 // Stock: the input leaves raw stock, oil and oil cake enter finished goods. Wastage and damage are information only.
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
-import { BATCH_STATUSES, batchMinutes, fgKey, rawKey, yieldPct } from '@oilstore/shared';
+import { BATCH_STATUSES, batchMinutes, fgKey, rawKey, yieldPct, cleanNumber } from '@oilstore/shared';
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
@@ -73,19 +73,25 @@ const NUMBERS: Record<string, string> = {
   input_qty_kg: 'Input quantity', input_moisture: 'Input moisture', oil_litres: 'Oil output',
   cake_kg: 'Oil cake output', wastage_kg: 'Wastage', damage_qty: 'Damage quantity',
 };
-/** These columns hold numbers, so text like 'abc' cannot be stored. Returns a plain message, or null if fine. */
-function notANumber(row: Record<string, any>): string | null {
+/**
+ * These columns hold numbers. Typed extras are cleaned in place ("15%", "1,200", "₹67" -> numbers, see
+ * cleanNumber); what still is not a number is refused. Returns { field, error } for the first bad one, or null.
+ */
+function notANumber(row: Record<string, any>): { field: string; error: string } | null {
   for (const [k, label] of Object.entries(NUMBERS)) {
-    if (row[k] != null && !Number.isFinite(Number(row[k]))) return `${label} is not a number: "${row[k]}"`;
+    if (row[k] == null) continue;
+    row[k] = cleanNumber(row[k]);
+    if (typeof row[k] !== 'number') return { field: k, error: `${label} is not a number: "${row[k]}"` };
   }
   return null;
 }
 
 const MOMENTS: Record<string, string> = { started_at: 'Start', ended_at: 'End' };
+const MOMENT_FIELD: Record<string, string> = { started_at: 'start_time', ended_at: 'end_time' }; // the form field it comes from
 /** These columns hold a date + time, so other text cannot be stored. Returns a plain message, or null if fine. */
-function notAMoment(row: Record<string, any>): string | null {
+function notAMoment(row: Record<string, any>): { field: string; error: string } | null {
   for (const [k, label] of Object.entries(MOMENTS)) {
-    if (row[k] != null && Number.isNaN(Date.parse(String(row[k])))) return `${label} is not a date and time: "${row[k]}"`;
+    if (row[k] != null && Number.isNaN(Date.parse(String(row[k])))) return { field: MOMENT_FIELD[k], error: `${label} is not a date and time: "${row[k]}"` };
   }
   return null;
 }
@@ -193,7 +199,7 @@ export function productionRoutes(app: FastifyInstance) {
     const rec = (await pool.query(`${SELECT} WHERE b.id=$1`, [id])).rows[0];
     if (!rec) return reply.code(404).send({ error: 'Batch not found' });
     const ledger = await pool.query(
-      `SELECT l.id, l.ts, l.entry_date, l.item_key, l.qty_delta, l.move_type, m.name AS item_name, m.data->>'unit' AS unit
+      `SELECT l.id, l.ts, l.entry_date, l.item_key, l.qty_delta, l.move_type, l.lot_id, m.name AS item_name, m.data->>'unit' AS unit
          FROM stock_ledger l
          LEFT JOIN master_items m ON m.id::text = split_part(l.item_key, ':', 2)
         WHERE l.ref_table='batches' AND l.ref_id=$1 ORDER BY l.id`, [id]);
@@ -205,7 +211,7 @@ export function productionRoutes(app: FastifyInstance) {
     const row = pick(req.body, COLS);
     const override = (req.body as any)?.override === true;
     const bad = notANumber(row) ?? notAMoment(row);
-    if (bad) return reply.code(400).send({ error: bad });
+    if (bad) return reply.code(400).send(bad);
     return tx(async (c) => {
       const seq = (await c.query(`SELECT nextval('batch_seq') AS n`)).rows[0].n;
       const day = /^\d{4}-\d{2}-\d{2}/.test(String(row.production_date ?? '')) ? String(row.production_date).slice(0, 10) : todayIndia();
@@ -225,7 +231,7 @@ export function productionRoutes(app: FastifyInstance) {
     // a correction that would take stock below zero is refused (409) unless override: true is sent; audit-logged
     const override = (req.body as any)?.override === true;
     const bad = notANumber(row) ?? notAMoment(row);
-    if (bad) return reply.code(400).send({ error: bad });
+    if (bad) return reply.code(400).send(bad);
     return tx(async (c) => {
       const old = (await c.query(`SELECT * FROM batches WHERE id=$1 FOR UPDATE`, [id])).rows[0];
       if (!old) return reply.code(404).send({ error: 'Batch not found' });
