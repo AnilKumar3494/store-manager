@@ -1,6 +1,6 @@
 // Form building blocks. Nothing here is required or validated: every field may be left empty.
 import React, { useState } from 'react';
-import { Platform, Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View, type KeyboardTypeOptions } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
@@ -112,6 +112,7 @@ export interface FieldDef {
   hint?: string;
   placeholder?: string;
   now?: boolean;      // for type 'time': a "Now" button that fills in the device's current time
+  keyboard?: KeyboardTypeOptions; // for text fields: which keypad a phone opens (the value stays plain text)
 }
 
 /**
@@ -132,7 +133,7 @@ export function FormFields({ fields, values, onChange, pairs }: {
     if (f.type === 'select') return <SelectField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} placeholder={f.placeholder} />;
     return (
       <Input key={f.key} label={f.label} hint={f.hint} value={String(v)} onChangeText={set} placeholder={f.placeholder}
-        keyboardType={f.type === 'number' ? 'decimal-pad' : 'default'}
+        keyboardType={f.keyboard ?? (f.type === 'number' ? 'decimal-pad' : 'default')}
         multiline={f.type === 'multiline'} wide={f.type === 'multiline'} />
     );
   };

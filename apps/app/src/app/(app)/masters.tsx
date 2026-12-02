@@ -4,12 +4,22 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { MASTER_KINDS, PRODUCT_TYPES } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { FormFields, useMasters, useValues, type FieldDef } from '@/lib/form';
-import { styles } from '@/lib/theme';
+import { colors, styles } from '@/lib/theme';
 import { Banner, Btn, Card, Chips, DataList, Screen, Txt, errText } from '@/lib/ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 const minStock: FieldDef = { key: 'min_stock', label: 'Minimum stock level', type: 'number', hint: 'Used later for low-stock alerts' };
-const phone: FieldDef = { key: 'phone', label: 'Phone', type: 'number' };
+const phone: FieldDef = { key: 'phone', label: 'Phone', keyboard: 'phone-pad' };
+
+/** Customers and suppliers: contact and address, all plain text, nothing checked. `location` is the old village / city key. */
+const contactFields: FieldDef[] = [phone, { key: 'email', label: 'Email', keyboard: 'email-address' }];
+const addressFields: FieldDef[] = [
+  { key: 'address1', label: 'Address line 1' }, { key: 'address2', label: 'Address line 2' },
+  { key: 'location', label: 'Village / City' }, { key: 'mandal', label: 'Mandal / Taluk' },
+  { key: 'district', label: 'District' }, { key: 'state', label: 'State' },
+  { key: 'pin', label: 'PIN code', keyboard: 'number-pad' },
+];
+const PARTY = ['supplier', 'customer'];
 
 /** Extra fields per list, on top of Name. All optional. Lists not named here have only a name. */
 const extra: Record<string, FieldDef[]> = {
@@ -22,8 +32,8 @@ const extra: Record<string, FieldDef[]> = {
     // used for the value of production (Production totals and batch detail)
     { key: 'price', label: 'Selling price (₹)', type: 'number', hint: 'Per litre for oil, per kg for oil cake' },
   ],
-  supplier: [{ key: 'location', label: 'Village / city' }, phone],
-  customer: [{ key: 'location', label: 'City' }, phone],
+  supplier: [...contactFields, ...addressFields],
+  customer: [...contactFields, ...addressFields],
   employee: [phone],
   location: [{ key: 'type', label: 'Type', type: 'select', choices: choice(['Warehouse', 'Storage bin', 'Oil tank']) }],
 };
@@ -38,6 +48,7 @@ export default function Masters() {
   const meta = MASTER_KINDS.find((k) => k.kind === kind)!;
   const single = meta.single.toLowerCase();
   const fields: FieldDef[] = [{ key: 'name', label: 'Name' }, ...(extra[kind] ?? [])];
+  const party = PARTY.includes(kind); // customers and suppliers: form in two sections, list shows phone and village / city
 
   const open = (item: any) => {
     setError('');
@@ -85,7 +96,14 @@ export default function Masters() {
         <Card style={styles.formCard}>
           <Txt bold>{editing.id ? `Edit ${single}` : `New ${single}`}</Txt>
           {error ? <Banner tone="bad">{error}</Banner> : null}
-          <FormFields fields={fields} values={v} onChange={set} />
+          {party ? (
+            <>
+              <Txt bold color={colors.primary} style={styles.sectionTitle}>Contact</Txt>
+              <FormFields fields={[fields[0], ...contactFields]} values={v} onChange={set} />
+              <Txt bold color={colors.primary} style={styles.sectionTitle}>Address</Txt>
+              <FormFields fields={addressFields} values={v} onChange={set} pairs />
+            </>
+          ) : <FormFields fields={fields} values={v} onChange={set} />}
           <View style={styles.screenActions}>
             <Btn label="Save" loading={save.isPending} onPress={() => { setError(''); save.mutate(); }} />
             <Btn label="Cancel" kind="ghost" onPress={() => setEditing(null)} />
@@ -95,7 +113,10 @@ export default function Masters() {
 
       <DataList rows={loadError ? [] : data} onPress={open} empty={`No ${meta.label.toLowerCase()} yet.`} cols={[
         { key: 'name', label: 'Name', flex: 2, primary: true, render: (r) => <Txt bold>{r.name ?? `#${r.id}`}</Txt> },
-        { key: 'details', label: 'Details', flex: 2, render: (r) => <Txt muted>{details(r)}</Txt> },
+        ...(party ? [
+          { key: 'phone', label: 'Phone', render: (r: any) => <Txt muted>{r.data?.phone || '-'}</Txt> },
+          { key: 'location', label: 'Village / City', render: (r: any) => <Txt muted>{r.data?.location || '-'}</Txt> },
+        ] : [{ key: 'details', label: 'Details', flex: 2, render: (r: any) => <Txt muted>{details(r)}</Txt> }]),
         { key: 'active', label: 'Status', render: (r) => (
           <Btn small kind="ghost" label={r.active ? 'Active' : 'Inactive'} onPress={() => toggle.mutate(r)} />) },
       ]} />
