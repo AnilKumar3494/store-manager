@@ -1,7 +1,7 @@
 import React from 'react';
 import { Redirect } from 'expo-router';
 
-// No dashboard yet: the app opens on Raw material intake.
+// The app opens on Production (the user, 2026-12-02).
 export default function Home() {
-  return <Redirect href={'/intake' as any} />;
+  return <Redirect href={'/production' as any} />;
 }

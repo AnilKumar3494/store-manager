@@ -9,6 +9,7 @@ interface NavItem { href: string; label: string; tab?: boolean; short?: string }
 
 // Phone tab bar (store manager): Intake, Stock, Production, then More with everything else.
 export const NAV: NavItem[] = [
+  { href: '/dashboard', label: 'Dashboard' },
   { href: '/intake', label: 'Raw Material Intake', short: 'Intake', tab: true },
   { href: '/stock', label: 'Stock', tab: true },
   { href: '/production', label: 'Production', tab: true },

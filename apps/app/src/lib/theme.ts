@@ -1,4 +1,4 @@
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 /**
  * THE one place for colours, sizes and shared styles.
@@ -33,6 +33,22 @@ export const colors = {
   sidebarActive: '#FFFFFF22',
 };
 
+/**
+ * Chart colours. series: one per slice / bar / line, always handed out in this order (never cycled; a 9th item
+ * is folded into "Others"), so the same item keeps its colour between Pie and Bar. Checked for colour-blind
+ * separation (dataviz reference palette). Names and values are written in text colours, never in the series colour.
+ */
+export const chartColors = {
+  series: ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'],
+  others: '#9AA59D',
+  grid: '#E4E9E1',
+  axis: '#B7C0B4',
+  gap: '#FFFFFF', // the thin line between slices and around marks
+};
+
+/** Font for text drawn inside charts (svg text falls back to a serif font in browsers). */
+export const chartFont = Platform.OS === 'web' ? 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' : undefined;
+
 /** Font sizes (rem) */
 export const font = { xs: 0.75, sm: 0.8125, md: 0.9375, lg: 1.375, xl: 1.625 };
 /** Spacing (rem) */
@@ -44,6 +60,11 @@ export const size = {
   control: 2.5, input: 2.625, sidebar: 14.5, sidebarSlim: 11.5, contentMax: 73.75,
   statMin: 8.75, statBasis: 9.375, fieldBasis: 13.75, tabIndicator: 0.1875, multiline: 4.5,
   colMin: 5, cardMin: 16, photo: 7, detailName: 8, detailNameLong: 16,
+};
+/** Chart sizes (rem). chartMin: narrowest chart card, so two sit side by side only when both have room. */
+export const chart = {
+  min: 20, pie: 13, height: 13, axisLeft: 3, axisBottom: 1.5, padTop: 0.75, padRight: 0.5,
+  barGap: 0.125, barMax: 4, barRadius: 0.25, line: 0.125, dot: 0.25, dotOn: 0.375, gap: 0.125, swatch: 0.75, tick: 0.6875,
 };
 /** Layout switches to sidebar at this width (px) */
 export const BREAKPOINT = rem(48);
@@ -182,6 +203,24 @@ export const styles = StyleSheet.create({
   pickerActions: { flexDirection: 'row', gap: rem(space.sm), justifyContent: 'flex-end' },
   // a time field with its "Now" button beside it
   pickerRow: { flexDirection: 'row', alignItems: 'center', gap: rem(space.sm) },
+  // charts (lib/charts.tsx): cards wrap, one per row on phones, two or more on wide screens
+  chartGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.lg) },
+  chartCard: { flexGrow: 1, flexShrink: 1, flexBasis: rem(chart.min), gap: rem(space.md) },
+  chartCardWide: { flexBasis: '100%' },
+  chartHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: rem(space.sm) },
+  chartBox: { width: '100%', alignItems: 'center' },
+  chartSvg: { pointerEvents: 'none' }, // taps go to the Pressable around the chart (see lib/charts.tsx)
+  chartSwitch: { flexDirection: 'row', gap: rem(space.xs) },
+  chartSwitchBtn: { backgroundColor: colors.chip, paddingHorizontal: rem(space.md), paddingVertical: rem(space.xs), borderRadius: rem(radius.pill) },
+  chartPicked: { paddingVertical: rem(space.xs) },
+  legend: { gap: rem(space.xs) },
+  legendLine: {
+    flexDirection: 'row', alignItems: 'center', gap: rem(space.sm), paddingVertical: rem(space.xs),
+    paddingHorizontal: rem(space.xs), borderRadius: rem(radius.sm),
+  },
+  legendLineOn: { backgroundColor: colors.chip },
+  legendSwatch: { width: rem(chart.swatch), height: rem(chart.swatch), borderRadius: rem(chart.swatch) / 2 },
+  legendName: { flex: 1 },
   // app shell
   shellWide: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
   sidebar: { width: rem(size.sidebar), backgroundColor: colors.primaryDark, padding: rem(space.lg), gap: rem(space.xs) },
