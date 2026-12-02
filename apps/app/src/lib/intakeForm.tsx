@@ -30,6 +30,14 @@ export const weightFields: FieldDef[] = [
   { key: 'moisture_pct', label: 'Moisture %', type: 'number', hint: 'Sample reading. A batch using this lot picks it up.' },
 ];
 
+const isSet = (v: any) => v != null && String(v).trim() !== '';
+
+/** The weight fields, saying under Measured weight when the supplier weight will be used instead. */
+const weightFieldsFor = (values: Record<string, any>): FieldDef[] =>
+  isSet(values.qty_kg) && !isSet(values.net_kg)
+    ? weightFields.map((f) => (f.key === 'net_kg' ? { ...f, hint: 'Supplier weight will be used.' } : f))
+    : weightFields;
+
 // after the moisture photo
 export const qualityFields: FieldDef[] = [
   { key: 'quality_status', label: 'Quality status', type: 'chips', hint: 'Only Accepted adds to stock',
@@ -153,7 +161,7 @@ export function IntakeForm({ values, onChange, intakeId, files, onFiles }: {
       <FormFields fields={materialFields} values={values} onChange={change} />
 
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Weight Information</Txt>
-      <FormFields fields={weightFields} values={values} onChange={change} />
+      <FormFields fields={weightFieldsFor(values)} values={values} onChange={change} />
       <View style={styles.formGrid}>
         <IntakePhotos intakeId={intakeId} kind="moisture" label="Moisture photo" files={files} onChange={onFiles} />
       </View>

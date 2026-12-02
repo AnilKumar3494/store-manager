@@ -58,9 +58,9 @@ function Summary({ s, title }: { s: any; title: string }) {
 }
 
 export default function ProductionList() {
-  // opens on today's batches; clear both dates to see every day
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
+  // opens with no dates (every day), so the chip counts show every batch straight away; pick dates to narrow
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   // opens on Open batches (of every day); All shows every batch of every day, until dates are picked again
   const [status, setStatus] = useState('open'); // where the batch stands: open | closed | draft, or 'all'
   const pick = (s: string) => { setStatus(s); if (s === 'all') { setFrom(''); setTo(''); } };
