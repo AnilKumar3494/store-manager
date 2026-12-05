@@ -11,11 +11,12 @@ import { Banner, Btn, Card, Screen, Txt, errText, today } from '@/lib/ui';
 export default function ProductionNew() {
   const qc = useQueryClient();
   const [v, set] = useValues(productionValues({ production_date: today() }));
+  const [files, setFiles] = useState<any[]>([]); // photos are already saved; the batch picks them up when it is saved
   const [error, setError] = useState('');
   const bad = useBadField(); // the field a refused save names turns red
   const [short, setShort] = useState(''); // set when the save was refused because stock would go below zero
   const save = useMutation({
-    mutationFn: (override: boolean) => api('/production', { body: { ...batchBody(v), override } }),
+    mutationFn: (override: boolean) => api('/production', { body: { ...batchBody(v), override, file_ids: files.map((f) => f.id) } }),
     onSuccess: (rec) => {
       qc.invalidateQueries({ queryKey: ['production'] });
       qc.invalidateQueries({ queryKey: ['stock'] });
@@ -30,7 +31,7 @@ export default function ProductionNew() {
       {error ? <Banner tone="bad">{error}</Banner> : null}
       <BadFieldContext.Provider value={bad.bad}>
       <Card style={styles.formCard}>
-        <ProductionForm values={v} onChange={(k, x) => { bad.clear(k); set(k, x); }} />
+        <ProductionForm values={v} onChange={(k, x) => { bad.clear(k); set(k, x); }} files={files} onFiles={setFiles} />
         {short ? (
           <Banner tone="warn">
             <Txt bold color={colors.warn}>{short}. Saving this batch would take stock below zero.</Txt>

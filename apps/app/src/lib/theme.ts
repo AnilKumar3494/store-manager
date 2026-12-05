@@ -63,6 +63,7 @@ export const size = {
   control: 2.5, input: 2.625, modal: 28, sidebar: 14.5, sidebarSlim: 11.5, contentMax: 73.75,
   statMin: 8.75, statBasis: 9.375, fieldBasis: 13.75, tabIndicator: 0.1875, multiline: 4.5,
   colMin: 5, cardMin: 16, photo: 7, detailName: 8, detailNameLong: 16,
+  reportCard: 20, metricBasis: 4.25, meter: 0.375,
 };
 /** Chart sizes (rem). chartMin: narrowest chart card, so two sit side by side only when both have room. */
 export const chart = {
@@ -234,6 +235,21 @@ export const styles = StyleSheet.create({
   legendLineOn: { backgroundColor: colors.chip },
   legendSwatch: { width: rem(chart.swatch), height: rem(chart.swatch), borderRadius: rem(chart.swatch) / 2 },
   legendName: { flex: 1 },
+  // report cards (Reports screen): a head line, small figure tiles, a share bar, badges that point things out
+  reportCard: { flexGrow: 1, gap: rem(space.sm) },
+  reportCardPressed: { opacity: 0.85 },
+  reportHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: rem(space.sm) },
+  reportMeta: { flexDirection: 'row', flexWrap: 'wrap', columnGap: rem(space.xs) },
+  metricRow: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.sm) },
+  metric: {
+    flexGrow: 1, flexBasis: rem(size.metricBasis), backgroundColor: colors.rowAlt, borderRadius: rem(radius.sm),
+    paddingVertical: rem(space.xs), paddingHorizontal: rem(space.sm),
+  },
+  metricStrong: { backgroundColor: colors.detail },
+  meter: { height: rem(size.meter), borderRadius: rem(size.meter) / 2, backgroundColor: colors.chip, overflow: 'hidden' },
+  meterFill: { height: '100%', borderRadius: rem(size.meter) / 2, backgroundColor: colors.primary },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.xs) },
+  reportFoot: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingTop: rem(space.sm), gap: rem(space.xs) },
   // app shell
   shellWide: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
   sidebar: { width: rem(size.sidebar), backgroundColor: colors.primaryDark, padding: rem(space.lg), gap: rem(space.xs) },

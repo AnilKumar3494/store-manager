@@ -6,6 +6,10 @@ import { BATCH_STATUSES, batchMinutes, fgKey, rawKey, yieldPct, cleanNumber } fr
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
+import { attachFiles, fileRoutes, filesOf, type FileSpec } from './files.js';
+
+// Photos of a batch: the moisture meter reading taken at production (its own, not the intake lot's)
+export const BATCH_FILES: FileSpec = { base: '/production/files', table: 'batch_files', owner: 'batch_id', kinds: ['moisture'] };
 
 const COLS = [
   'production_date', 'ganuga_id', 'employee_id', 'bull_id', 'lot_id', 'material_id', 'grade',
@@ -70,7 +74,7 @@ const SELECT = `
     LEFT JOIN intake i ON i.id=b.lot_id ${LOT_JOINS} ${VALUE_JOINS}`;
 
 const NUMBERS: Record<string, string> = {
-  input_qty_kg: 'Input quantity', input_moisture: 'Input moisture', oil_litres: 'Oil output',
+  input_qty_kg: 'Input quantity', input_moisture: 'Production moisture', oil_litres: 'Oil output',
   cake_kg: 'Oil cake output', wastage_kg: 'Wastage', damage_qty: 'Damage quantity',
 };
 /**
@@ -203,7 +207,7 @@ export function productionRoutes(app: FastifyInstance) {
          FROM stock_ledger l
          LEFT JOIN master_items m ON m.id::text = split_part(l.item_key, ':', 2)
         WHERE l.ref_table='batches' AND l.ref_id=$1 ORDER BY l.id`, [id]);
-    return { ...rec, ledger: ledger.rows };
+    return { ...rec, ledger: ledger.rows, files: await filesOf(BATCH_FILES, id) };
   });
 
   // override: true lets stock go below zero; audit-logged
@@ -219,6 +223,7 @@ export function productionRoutes(app: FastifyInstance) {
       row.total_minutes = batchMinutes(row.start_time, row.end_time);
       let rec = await insertRow(c, 'batches', row);
       rec = await syncStock(c, rec, override);
+      await attachFiles(c, BATCH_FILES, rec.id, req.body); // photos taken before the batch was saved
       await audit(c, undefined, override ? 'create (override)' : 'create', 'batches', rec.id, null, rec);
       return rec;
     });
@@ -243,4 +248,7 @@ export function productionRoutes(app: FastifyInstance) {
       return rec;
     });
   });
+
+  // Photos: POST /production/files, GET /production/files/:id, DELETE /production/files/:id (see files.ts)
+  fileRoutes(app, BATCH_FILES);
 }

@@ -58,10 +58,11 @@ export default function ProductionDetail() {
   const qc = useQueryClient();
   const { data, error: loadError } = useQuery({ queryKey: ['production', 'one', id], queryFn: () => api(`/production/${id}`) });
   const [v, set, setAll] = useValues(productionValues());
+  const [files, setFiles] = useState<any[]>([]);
   const [error, setError] = useState('');
   const bad = useBadField(); // the field a refused save names turns red
   const [saved, setSaved] = useState(false);
-  useEffect(() => { if (data) setAll(productionValues(data)); }, [data]);
+  useEffect(() => { if (data) { setAll(productionValues(data)); setFiles(data.files ?? []); } }, [data]);
 
   const [short, setShort] = useState(''); // set when a save was refused because stock would go below zero
 
@@ -102,7 +103,8 @@ export default function ProductionDetail() {
 
       <BadFieldContext.Provider value={bad.bad}>
       <Card style={styles.formCard}>
-        <ProductionForm values={v} saved={data} onChange={(k, x) => { setSaved(false); bad.clear(k); set(k, x); }} />
+        <ProductionForm values={v} saved={data} files={files} onFiles={setFiles}
+          onChange={(k, x) => { setSaved(false); bad.clear(k); set(k, x); }} />
         <View style={styles.screenActions}>
           <Btn label="Save changes" loading={save.isPending} onPress={() => submit(false)} />
         </View>
