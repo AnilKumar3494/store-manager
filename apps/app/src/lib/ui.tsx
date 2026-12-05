@@ -3,6 +3,7 @@ import {
   ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View,
   useWindowDimensions, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
+import { router } from 'expo-router';
 import { BATCH_STATUSES } from '@oilstore/shared';
 import { BREAKPOINT, BREAKPOINT_FULL, colors, font, rem, size, space, styles } from './theme';
 
@@ -20,7 +21,13 @@ export const fmt = (v: any, digits = 2): string => {
 const SMALL = new Set(['a', 'an', 'and', 'or', 'of', 'by', 'in', 'on', 'to', 'the', 'per', 'for', 'at', 'from']);
 export const titleCase = (s: string) => String(s).split(' ')
   .map((w, i) => (w.startsWith('(') || (i > 0 && SMALL.has(w.toLowerCase())) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
-export const money = (v: any) => (v === null || v === undefined ? '-' : '₹' + fmt(v));
+/** "₹6,435", "₹93.30": whole rupees without paise, otherwise always two digits of paise. */
+export const money = (v: any) => {
+  if (v === null || v === undefined || v === '') return '-';
+  const n = Number(v);
+  if (Number.isNaN(n)) return String(v);
+  return (n < 0 ? '-₹' : '₹') + Math.abs(n).toLocaleString('en-IN', Number.isInteger(n) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
 const pad2 = (n: number) => String(n).padStart(2, '0');
 /** Date -> 'YYYY-MM-DD' in the device's own time zone */
 export const toYmd = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
@@ -199,7 +206,7 @@ const colMin = (c: Col) => rem(c.min ?? size.colMin * (c.flex ?? 1));
  */
 export function DataList({ rows, cols, onPress, detail, empty = 'Nothing here yet.' }: {
   rows: any[] | undefined; cols: Col[]; onPress?: (row: any) => void; detail?: (row: any) => React.ReactNode;
-  empty?: string;
+  empty?: React.ReactNode;
 }) {
   const wide = useWide();
   const [width, setWidth] = React.useState(0);
@@ -275,7 +282,7 @@ export function DataList({ rows, cols, onPress, detail, empty = 'Nothing here ye
  */
 export function CardGrid<T>({ items, render, keyOf, min = size.cardMin, empty = 'Nothing here yet.' }: {
   items: T[] | undefined; render: (item: T) => React.ReactNode; keyOf: (item: T, i: number) => string | number;
-  min?: number; empty?: string;
+  min?: number; empty?: React.ReactNode;
 }) {
   const [width, setWidth] = React.useState(0);
   if (!items) return <ActivityIndicator style={styles.loader} color={colors.primary} />;
@@ -326,7 +333,7 @@ export function KV({ label, value }: { label: string; value: React.ReactNode }) 
  * `warn`: the hint is a caution (shown in yellow), e.g. more than a lot holds.
  */
 export function Field({ label, hint, wide, error, warn, children }: {
-  label?: string; hint?: string; wide?: boolean; error?: string; warn?: boolean; children: React.ReactNode;
+  label?: string; hint?: React.ReactNode; wide?: boolean; error?: string; warn?: boolean; children: React.ReactNode;
 }) {
   return (
     <View style={[styles.field, wide && styles.fieldWide]}>
@@ -338,7 +345,7 @@ export function Field({ label, hint, wide, error, warn, children }: {
   );
 }
 
-export function Input(props: React.ComponentProps<typeof TextInput> & { label?: string; hint?: string; wide?: boolean; error?: string; warn?: boolean }) {
+export function Input(props: React.ComponentProps<typeof TextInput> & { label?: string; hint?: React.ReactNode; wide?: boolean; error?: string; warn?: boolean }) {
   const { label, hint, wide, error, warn, style, ...rest } = props;
   return (
     <Field label={label} hint={hint} wide={wide} error={error} warn={warn}>
@@ -347,5 +354,18 @@ export function Input(props: React.ComponentProps<typeof TextInput> & { label?: 
     </Field>
   );
 }
+
+/**
+ * A link to another screen inside a line of text (a hint, a note): underlined, in the primary colour.
+ * Use `withLink` to put it on its own line under the text.
+ */
+export function GoTo({ href, children }: { href: string; children: React.ReactNode }) {
+  return <Text style={styles.link} accessibilityRole="link" onPress={() => router.push(href as any)}>{children}</Text>;
+}
+
+/** "Some text" with a link on the line under it, for a hint or a note. */
+export const withLink = (text: React.ReactNode, link: string, href: string) => (
+  <>{text}{text ? '\n' : ''}<GoTo href={href}>{link}</GoTo></>
+);
 
 export const errText = (e: any) => (e?.message as string) ?? 'Something went wrong';

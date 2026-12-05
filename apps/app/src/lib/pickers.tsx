@@ -8,7 +8,7 @@ import { Btn, Field, Txt, toHm, toYmd } from './ui';
 
 export interface PickerProps {
   label?: string;
-  hint?: string;
+  hint?: React.ReactNode;
   /** date: 'YYYY-MM-DD', time: 'HH:MM' (24 hour). Empty string = nothing chosen. */
   value?: string | null;
   onChange: (v: string) => void;

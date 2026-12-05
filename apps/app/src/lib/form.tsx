@@ -18,7 +18,7 @@ export interface Choice { value: string | number; label: string; tone?: Tone; de
  * The field the last save was refused for, and why: { field: 'moisture_pct', text: 'Moisture % is not a number: "abc"' }.
  * A screen provides it around its form; FormFields shows that field in red with the message under it.
  */
-export interface BadField { field?: string; text?: string }
+export interface BadField { field?: string; text?: string; line?: number } // line: which line of a form with lines (a sale's items), from 0
 export const BadFieldContext = createContext<BadField>({});
 
 /**
@@ -29,7 +29,7 @@ export function useBadField() {
   const [bad, setBad] = useState<BadField>({});
   return {
     bad,
-    show: (e: any) => setBad({ field: e?.data?.field, text: errText(e) }),
+    show: (e: any) => setBad({ field: e?.data?.field, text: errText(e), line: typeof e?.data?.line === 'number' ? e.data.line : undefined }),
     clear: (key?: string) => setBad((b) => (key && b.field !== key ? b : {})),
   };
 }
@@ -88,7 +88,7 @@ function AddMaster({ kind, data, open, onClose, onAdded }: {
  * `addNew`: a master data kind; the list then ends with "+ Add new…", which opens a small window to add one.
  */
 export function SelectField({ label, hint, value, onChange, choices, placeholder = 'Select…', error, addNew, addData }: {
-  label?: string; hint?: string; value?: string | number | null; onChange: (v: string | number) => void;
+  label?: string; hint?: React.ReactNode; value?: string | number | null; onChange: (v: string | number) => void;
   choices: Choice[]; placeholder?: string; error?: string; addNew?: string; addData?: Record<string, any>;
 }) {
   const web = Platform.OS === 'web';
@@ -112,7 +112,7 @@ export function SelectField({ label, hint, value, onChange, choices, placeholder
 
 /** One choice out of a few, shown as chips. The picked chip takes its own colour; tapping it again clears it. */
 export function ChipField({ label, hint, value, onChange, choices, error }: {
-  label?: string; hint?: string; value?: string | number | null; onChange: (v: string | number) => void; choices: Choice[]; error?: string;
+  label?: string; hint?: React.ReactNode; value?: string | number | null; onChange: (v: string | number) => void; choices: Choice[]; error?: string;
 }) {
   return (
     <Field label={label} hint={hint} error={error}>
@@ -136,7 +136,7 @@ export function ChipField({ label, hint, value, onChange, choices, error }: {
  * `detail` stays visible at the right. For choices too long for a dropdown. Tapping the picked line clears it.
  */
 export function ListField({ label, hint, value, onChange, choices, error }: {
-  label?: string; hint?: string; value?: string | number | null; onChange: (v: string | number) => void; choices: Choice[]; error?: string;
+  label?: string; hint?: React.ReactNode; value?: string | number | null; onChange: (v: string | number) => void; choices: Choice[]; error?: string;
 }) {
   return (
     <Field label={label} hint={hint} wide error={error}>
@@ -176,7 +176,7 @@ export function useMasters(kind: string, all = false) {
 
 /** Dropdown filled from a master data list, ending with "+ Add new…". The value is the item's id. */
 export function MasterSelect({ kind, label, hint, value, onChange, error }: {
-  kind: string; label?: string; hint?: string; value?: string | number | null; onChange: (v: string | number) => void; error?: string;
+  kind: string; label?: string; hint?: React.ReactNode; value?: string | number | null; onChange: (v: string | number) => void; error?: string;
 }) {
   const { data } = useMasters(kind);
   const choices = (data ?? []).map((m) => ({ value: m.id as number, label: (m.name as string) ?? `#${m.id}` }));
@@ -190,7 +190,7 @@ export interface FieldDef {
   choices?: Choice[]; // for type 'select', 'chips' and 'list'
   master?: string;    // for type 'master': which list, e.g. 'supplier'. On a 'select': adds "+ Add new…" for that list
   addData?: Record<string, any>; // stored with an item added through "+ Add new…" (e.g. a product's type)
-  hint?: string;
+  hint?: React.ReactNode;
   warn?: boolean;     // the hint is a caution, shown in yellow (text fields)
   placeholder?: string;
   now?: boolean;      // for type 'time': a "Now" button that fills in the device's current time

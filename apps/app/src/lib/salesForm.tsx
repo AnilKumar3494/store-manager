@@ -1,0 +1,304 @@
+// Shared by the new-sale and detail screens of Sales. Nothing is required.
+// A sale = header (customer, dates, channel, payment) + lines (product, quantity, rate, discount, GST %).
+import React, { useContext, useState } from 'react';
+import { View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
+import { PACK_SIZES, PAYMENT_MODES, PAYMENT_STATUSES, SALES_CHANNELS, chargeFor, cleanNumber, fgKey, saleCompute, saleLine } from '@oilstore/shared';
+import { api } from './api';
+import { BadFieldContext, ChipField, FormFields, useMasters, type FieldDef } from './form';
+import { colors, styles } from './theme';
+import { Btn, Input, Stat, Txt, fmt, money, statusTone, withLink } from './ui';
+
+const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
+
+export const saleFields: FieldDef[] = [
+  { key: 'sale_date', label: 'Sale date', type: 'date' },
+  { key: 'invoice_no', label: 'Invoice number', hint: 'Left empty: SI-number given when saved' },
+  { key: 'customer_id', label: 'Customer', type: 'master', master: 'customer', hint: 'Fills the channel, payment type and rates from their last sale' },
+  { key: 'channel', label: 'Sales channel', type: 'chips', choices: choice(SALES_CHANNELS) },
+];
+
+export const dispatchFields: FieldDef[] = [
+  { key: 'payment_status', label: 'Payment status', type: 'chips', choices: PAYMENT_STATUSES.map((x) => ({ value: x, label: x, tone: statusTone(x) })) },
+  { key: 'payment_mode', label: 'Payment type', type: 'chips', choices: choice(PAYMENT_MODES) },
+  { key: 'dispatch_date', label: 'Dispatch date', type: 'date', hint: 'The day the goods leave. Empty = the sale date.' },
+  { key: 'delivery_details', label: 'Delivery details', type: 'multiline', placeholder: 'Transport, vehicle number, reference' },
+  { key: 'remarks', label: 'Remarks', type: 'multiline' },
+];
+
+// one line: the product and its pack, quantity and rate, then the discount and GST
+const productFields: FieldDef[] = [
+  { key: 'product_id', label: 'Product', type: 'master', master: 'product' },
+  { key: 'packaging_size', label: 'Pack size', type: 'chips', choices: choice(PACK_SIZES) },
+];
+const numberFields: FieldDef[] = [
+  { key: 'qty', label: 'Quantity', type: 'number' },
+  { key: 'rate', label: 'Rate (₹)', type: 'number' },
+];
+// discount_pick is the form's own: which quick chip is lit (5%, 10%, or a discount from Master data)
+const discountFields: FieldDef[] = [{ key: 'discount_pick', label: 'Discount', type: 'chips' }];
+const amountFields: FieldDef[] = [
+  { key: 'discount_pct', label: 'Discount %', type: 'number', hint: 'Of quantity x rate' },
+  { key: 'discount', label: 'Or discount (₹)', type: 'number', hint: 'Off this line, in rupees' },
+  { key: 'gst_pct', label: 'GST %', type: 'number' },
+];
+export const LINE_KEYS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount_pct', 'discount', 'discount_id', 'gst_pct'];
+// extra_discount / round_off come from the Total to Charge box, not typed as fields
+const HEADER_KEYS = [...saleFields, ...dispatchFields].map((f) => f.key).concat(['extra_discount', 'round_off']);
+
+/** A line in the form. `k` keeps it apart from the others; `auto` = what the form filled in by itself, with where from. */
+export interface SaleLine { k: string; auto?: Record<string, { value: any; from: React.ReactNode }>; [field: string]: any }
+
+let next = 0;
+export const newLine = (rec: any = {}): SaleLine => ({
+  k: `l${++next}`, ...Object.fromEntries(LINE_KEYS.map((key) => [key, rec[key] ?? ''])),
+  // a saved % discount keeps its ₹ in discount; the form shows only the % (the ₹ box is for a ₹ discount)
+  ...(rec.discount_pct != null ? { discount: '' } : {}),
+});
+
+/** Form values from a saved sale (empty text where nothing is set). */
+export const saleValues = (rec: any = {}) => Object.fromEntries(HEADER_KEYS.map((k) => [k, rec[k] ?? ''])) as Record<string, any>;
+/** The form's lines from a saved sale; at least one empty line. */
+export const saleLines = (rec: any = {}): SaleLine[] => (rec.lines?.length ? rec.lines.map(newLine) : [newLine()]);
+
+/** What is sent to the server: the header values and the lines, without the form's own bookkeeping. */
+export const saleBody = (v: Record<string, any>, lines: SaleLine[]) =>
+  ({ ...v, lines: lines.map((l) => Object.fromEntries(LINE_KEYS.map((k) => [k, l[k]]))) });
+
+const set = (v: any) => v !== '' && v != null;
+const same = (a: any, b: any) => set(a) && String(a) === String(b);
+const day = (v: any) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : '');
+
+/**
+ * The sale form: Sale details, Items (one card per line, add / remove), live totals, Dispatch and payment.
+ * Picking a customer fills the channel from their last sale; picking a product fills its rate (this customer's last
+ * rate for it, else the selling price in Master data, else its last rate to anyone), GST % and pack size. Only fields
+ * that are empty or still hold what the form filled in are changed.
+ * `saved` is the sale as stored (detail screen): its own stock rows are added back for the stock hints.
+ */
+export function SalesForm({ values, onChange, lines, onLines, saved }: {
+  values: Record<string, any>; onChange: (key: string, v: any) => void;
+  lines: SaleLine[]; onLines: (lines: SaleLine[]) => void; saved?: any;
+}) {
+  const bad = useContext(BadFieldContext); // a refused save may name a line: { field, line, text }
+  const { data: products } = useMasters('product', true);
+  const { data: stock } = useQuery({ queryKey: ['stock'], queryFn: () => api<any[]>('/stock'), staleTime: 0 });
+  const { data: recent } = useQuery({ queryKey: ['sales', 'recent'], queryFn: () => api<any>('/sales/recent'), staleTime: 0 });
+
+  const autoChannel = React.useRef<string>(''); // the channel the form filled in from the customer's last sale
+  const autoMode = React.useRef<string>(''); // the payment type filled in the same way
+  const { data: discounts } = useMasters('discount');
+  const product = (id: any) => products?.find((p) => same(p.id, id));
+  const unitOf = (id: any) => product(id)?.data?.unit || '';
+
+  /** The values a product brings to a line, with where each came from. */
+  const suggest = (productId: any, customerId: any): Record<string, { value: any; from: React.ReactNode }> => {
+    const out: Record<string, { value: any; from: React.ReactNode }> = {};
+    if (!set(productId)) return out;
+    const mine = recent?.customer_lines?.find((r: any) => same(r.customer_id, customerId) && same(r.product_id, productId));
+    const any = recent?.product_lines?.find((r: any) => same(r.product_id, productId));
+    const d = product(productId)?.data ?? {};
+    const price = cleanNumber(d.price);
+    if (mine?.rate != null) out.rate = { value: String(mine.rate), from: `This customer's last rate (${[mine.invoice_no, day(mine.day)].filter(Boolean).join(', ')})` };
+    else if (typeof price === 'number') out.rate = { value: String(price), from: withLink('Selling price of this product', 'Change it in Master data > Products', '/masters?kind=product') };
+    else if (any?.rate != null) out.rate = { value: String(any.rate), from: 'Last rate for this product' };
+    const gst = cleanNumber(d.gst_pct);
+    if (typeof gst === 'number') out.gst_pct = { value: String(gst), from: withLink('GST % of this product', 'Change it in Master data > Products', '/masters?kind=product') };
+    else if ((mine ?? any)?.gst_pct != null) out.gst_pct = { value: String((mine ?? any).gst_pct), from: 'As on the last sale' };
+    const pack = mine?.packaging_size ?? any?.packaging_size;
+    if (pack) out.packaging_size = { value: pack, from: 'As on the last sale' };
+    return out;
+  };
+
+  /** Apply suggestions to a line: only fields that are empty or still hold an earlier suggestion change. */
+  const fill = (l: SaleLine, customerId: any): SaleLine => {
+    const s = suggest(l.product_id, customerId);
+    const out: SaleLine = { ...l, auto: {} };
+    for (const key of ['rate', 'gst_pct', 'packaging_size']) {
+      const was = l.auto?.[key];
+      const free = !set(l[key]) || (was && String(was.value) === String(l[key]));
+      if (!free) continue;
+      if (s[key]) { out[key] = s[key].value; out.auto![key] = s[key]; } else if (was) out[key] = '';
+    }
+    return out;
+  };
+
+  const changeLine = (i: number, key: string, v: any) => {
+    let l: SaleLine = { ...lines[i], [key]: v };
+    // the discount is one of: a quick chip, a % typed, or ₹ typed; setting one clears the others
+    if (key === 'discount_pick') {
+      delete l.discount_pick;
+      const d = String(v).startsWith('m:') ? discounts?.find((x) => same(x.id, String(v).slice(2))) : null;
+      const pct = d ? cleanNumber(d.data?.pct) : v === 'p5' ? 5 : v === 'p10' ? 10 : null;
+      const amount = d && typeof pct !== 'number' ? cleanNumber(d.data?.amount) : null;
+      l = { ...l, discount_id: d ? d.id : '', discount_pct: typeof pct === 'number' ? String(pct) : '', discount: typeof amount === 'number' ? String(amount) : '' };
+    }
+    if (key === 'discount_pct') l = { ...l, discount: '', discount_id: '' };
+    if (key === 'discount') l = { ...l, discount_pct: '', discount_id: '' };
+    if (key === 'product_id') l = fill(l, values.customer_id);
+    onLines(lines.map((x, j) => (j === i ? l : x)));
+  };
+
+  const changeHeader = (key: string, v: any) => {
+    onChange(key, v);
+    if (key !== 'customer_id') return;
+    // the channel of this customer's last sale, while the channel is empty or was filled in by the form
+    const last = recent?.channels?.find((c: any) => same(c.customer_id, v))?.channel;
+    if (last && (!set(values.channel) || values.channel === autoChannel.current)) { onChange('channel', last); autoChannel.current = last; }
+    const mode = recent?.modes?.find((c: any) => same(c.customer_id, v))?.payment_mode;
+    if (mode && (!set(values.payment_mode) || values.payment_mode === autoMode.current)) { onChange('payment_mode', mode); autoMode.current = mode; }
+    // rates follow the customer
+    onLines(lines.map((l) => fill(l, v)));
+  };
+
+  /** Stock of a product before this sale (its own earlier postings added back) and after every line of it here. */
+  const stockHint = (l: SaleLine): Partial<FieldDef> | null => {
+    if (!stock || !set(l.product_id)) return null;
+    const unit = unitOf(l.product_id);
+    const key = fgKey(l.product_id);
+    const own = -(saved?.ledger ?? []).filter((r: any) => r.item_key === key).reduce((s: number, r: any) => s + Number(r.qty_delta), 0);
+    const before = Math.round(((stock.find((i) => i.item_key === key)?.balance ?? 0) + own) * 1000) / 1000;
+    const here = lines.filter((x) => same(x.product_id, l.product_id))
+      .reduce((s, x) => s + (Number(cleanNumber(x.qty)) || 0), 0);
+    const after = Math.round((before - here) * 1000) / 1000;
+    if (!here) return { hint: `${fmt(before, 3)} ${unit} in stock` };
+    return after < 0
+      ? { hint: `${fmt(before, 3)} ${unit} in stock: ${fmt(-after, 3)} ${unit} more than there is`, warn: true }
+      : { hint: `${fmt(before, 3)} ${unit} in stock · ${fmt(after, 3)} ${unit} after this sale` };
+  };
+
+  const lineFields = (l: SaleLine, list: FieldDef[]) => list.map((f): FieldDef => {
+    const from = l.auto?.[f.key] && String(l.auto[f.key].value) === String(l[f.key]) ? l.auto[f.key].from : null;
+    if (f.key === 'qty') return { ...f, label: `Quantity${unitOf(l.product_id) ? ` (${unitOf(l.product_id)})` : ''}`, ...(stockHint(l) ?? { hint: 'Taken out of finished goods stock' }) };
+    if (f.key === 'rate') return { ...f, label: `Rate (₹${unitOf(l.product_id) ? ` per ${unitOf(l.product_id)}` : ''})`, hint: from ?? undefined };
+    if (f.key === 'gst_pct' || f.key === 'packaging_size') return from ? { ...f, hint: from } : f;
+    if (f.key === 'discount_pick') return { ...f, choices: discountChoices, hint: withLink('Tap one, or type a % or ₹ below.', 'Add your own in Master data > Discounts', '/masters?kind=discount') };
+    if (f.key === 'discount' && set(l.discount_pct)) {
+      const m = saleLine(l);
+      return { ...f, hint: m.discount != null ? `${fmt(cleanNumber(l.discount_pct))}% = ${money(m.discount)}` : 'Worked out from the %' };
+    }
+    return f;
+  });
+
+  // quick discount chips: 5%, 10%, then the discounts in Master data (a % or a fixed ₹)
+  const discountChoices = [
+    { value: 'p5', label: '5%' }, { value: 'p10', label: '10%' },
+    ...(discounts ?? []).map((d) => {
+      const pct = cleanNumber(d.data?.pct), amount = cleanNumber(d.data?.amount);
+      const what = typeof pct === 'number' ? `${fmt(pct)}%` : typeof amount === 'number' ? money(amount) : '';
+      return { value: `m:${d.id}`, label: [d.name ?? `#${d.id}`, what].filter(Boolean).join(' · ') };
+    }),
+  ];
+  /** Which quick chip is lit for a line: its Master data discount, else 5% / 10%, else none. */
+  const pickOf = (l: SaleLine) => (set(l.discount_id) ? `m:${l.discount_id}`
+    : Number(cleanNumber(l.discount_pct)) === 5 && set(l.discount_pct) ? 'p5' : Number(cleanNumber(l.discount_pct)) === 10 ? 'p10' : '');
+
+  const all = saleCompute(lines, values); // with the sale's extra discount and round-off
+  const t = all.totals;
+  const headerBad = bad?.line == null ? bad : {};
+
+  return (
+    <>
+      <BadFieldContext.Provider value={headerBad}>
+        <Txt bold color={colors.primary}>Sale Details</Txt>
+        <FormFields fields={saleFields} values={values} onChange={changeHeader} pairs />
+      </BadFieldContext.Provider>
+
+      <Txt bold color={colors.primary} style={styles.sectionTitle}>Items</Txt>
+      {lines.map((l, i) => {
+        const m = all.lines[i];
+        return (
+          <View key={l.k} style={styles.saleLine}>
+            <View style={styles.saleLineHead}>
+              <Txt bold>Item {i + 1}</Txt>
+              <Btn small kind="ghost" label="Remove" onPress={() => onLines(lines.length > 1 ? lines.filter((_, j) => j !== i) : [newLine()])} />
+            </View>
+            <BadFieldContext.Provider value={bad?.line === i ? bad : {}}>
+              <FormFields fields={lineFields(l, productFields)} values={l} onChange={(k, v) => changeLine(i, k, v)} pairs />
+              <FormFields fields={lineFields(l, numberFields)} values={l} onChange={(k, v) => changeLine(i, k, v)} pairs />
+              <FormFields fields={lineFields(l, discountFields)} values={{ discount_pick: pickOf(l) }} onChange={(k, v) => changeLine(i, k, v)} />
+              <FormFields fields={lineFields(l, amountFields)} values={l} onChange={(k, v) => changeLine(i, k, v)} />
+            </BadFieldContext.Provider>
+            <Txt bold>
+              Amount {money(m.amount)}
+              {m.amount != null && (m.gross !== m.taxable || m.gst_amount) ? (
+                <Txt muted>  ({money(m.gross)}{m.gross !== m.taxable ? ` - ${money(m.gross! - m.taxable!)} discount` : ''}{m.gst_amount ? ` + ${money(m.gst_amount)} GST` : ''})</Txt>
+              ) : null}
+            </Txt>
+          </View>
+        );
+      })}
+      <View style={styles.screenActions}>
+        <Btn kind="ghost" label="+ Add item" onPress={() => onLines([...lines, newLine()])} />
+      </View>
+
+      <View style={styles.statRow}>
+        <Stat label="Subtotal" value={money(t.subtotal)} />
+        <Stat label="Discount" value={money(t.discount_total)} />
+        <Stat label="GST" value={money(t.gst_total)} />
+        {t.round_off ? <Stat label="Round off" value={money(t.round_off)} /> : null}
+        <Stat label="Total" value={money(t.total_value)} tone="ok" />
+      </View>
+      <ChargeBox lines={lines} values={values} onChange={onChange} />
+
+      <BadFieldContext.Provider value={headerBad}>
+        <Txt bold color={colors.primary} style={styles.sectionTitle}>Dispatch and Payment</Txt>
+        <FormFields fields={dispatchFields} values={values} onChange={changeHeader} pairs />
+      </BadFieldContext.Provider>
+    </>
+  );
+}
+
+const STEPS = [1, 10, 100];
+const MODES = [
+  { value: 'discount', label: 'As discount (before GST)' },
+  { value: 'round', label: 'As round-off (after GST)' },
+];
+
+/**
+ * "Total to charge": type the total the customer pays (or tap Round down to ₹1 / ₹10 / ₹100) and the sale gets what
+ * it takes to land there: an extra discount before GST shared across the items (GST is then charged on less), or a
+ * round-off after GST. The items' own discounts stay as they are. Stored as extra_discount / round_off on the sale;
+ * changing the items afterwards keeps those amounts, so apply again to land on a round total.
+ */
+function ChargeBox({ lines, values, onChange }: {
+  lines: SaleLine[]; values: Record<string, any>; onChange: (key: string, v: any) => void;
+}) {
+  const [target, setTarget] = useState('');
+  const [mode, setMode] = useState<'discount' | 'round'>('discount');
+  const plain = saleCompute(lines).totals.before_round; // the items alone, no extra discount or round-off
+  const apply = (to: any, how = mode) => {
+    const r = chargeFor(lines, to, how);
+    if (!r) return;
+    onChange('extra_discount', r.extra_discount ?? '');
+    onChange('round_off', r.round_off ?? '');
+  };
+  const extra = Number(cleanNumber(values.extra_discount)) || 0, round = Number(cleanNumber(values.round_off)) || 0;
+  return (
+    <>
+      <Txt bold color={colors.primary} style={styles.sectionTitle}>Total to Charge</Txt>
+      <View style={styles.formGrid}>
+        <Input label="Total to charge (₹)" value={target} onChangeText={setTarget} keyboardType="decimal-pad"
+          placeholder={plain != null ? String(plain) : ''} onSubmitEditing={() => apply(target)}
+          hint="Type the amount the customer pays, then Apply" />
+        <ChipField label="Round down to" value="" onChange={(v) => {
+          if (plain == null) return;
+          const to = Math.floor(plain / Number(v)) * Number(v);
+          setTarget(String(to)); apply(to);
+        }} choices={STEPS.map((n) => ({ value: n, label: `₹${n}` }))} hint="Sets the total and applies it" />
+        <ChipField label="Take the difference" value={mode} onChange={(v) => { if (v) { setMode(v as any); if (target) apply(target, v as any); } }}
+          choices={MODES} hint={mode === 'discount' ? 'Lowers the price, so GST is charged on less' : 'Added after GST; GST stays as it is'} />
+      </View>
+      <View style={styles.screenActions}>
+        <Btn small label="Apply" onPress={() => apply(target)} />
+        {extra || round ? <Btn small kind="ghost" label="Clear" onPress={() => { setTarget(''); onChange('extra_discount', ''); onChange('round_off', ''); }} /> : null}
+      </View>
+      {extra || round ? (
+        <Txt muted>
+          {[extra ? `Extra discount ${money(extra)} before GST, shared across the items` : '', round ? `Round off ${money(round)}` : '']
+            .filter(Boolean).join(' · ')}
+        </Txt>
+      ) : null}
+    </>
+  );
+}

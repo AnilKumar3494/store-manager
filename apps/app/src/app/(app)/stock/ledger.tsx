@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { INTAKE_REF, MOVE_LABELS } from '@oilstore/shared';
+import { INTAKE_REF, MOVE_LABELS, SALE_REF } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { DateRange } from '@/lib/form';
 import { colors, font } from '@/lib/theme';
 import { Banner, Btn, Card, DataList, KV, Screen, Txt, dateStr, dateTime, errText, fmt, type Col } from '@/lib/ui';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
+
+// Rows that came from an intake entry, a batch or a sale open it
+const OPENS: Record<string, string> = { [INTAKE_REF]: '/intake', batches: '/production', [SALE_REF]: '/sales' };
 
 const cols: Col[] = [
   { key: 'entry_date', label: 'Date', primary: true, render: (r) => <Txt bold>{dateStr(r.entry_date)}</Txt> },
@@ -17,7 +20,7 @@ const cols: Col[] = [
   { key: 'balance', label: 'Balance', align: 'right', render: (r) => <Txt color={r.balance < 0 ? colors.danger : undefined}>{fmt(r.balance, 3)}</Txt> },
   { key: 'note', label: 'Note', flex: 1.5 },
   { key: 'source', label: 'From', flex: 1.5, render: (r) => (
-    <Txt color={r.ref_table === INTAKE_REF ? colors.primary : undefined}>{r.source || '-'}</Txt>) },
+    <Txt color={OPENS[r.ref_table] ? colors.primary : undefined}>{r.source || '-'}</Txt>) },
   { key: 'ts', label: 'Recorded', flex: 1.5, hideOnPhone: true, render: (r) => <Txt muted size={font.sm}>{dateTime(r.ts)}</Txt> },
 ];
 
@@ -51,7 +54,7 @@ export default function StockLedger() {
         </Card>
       ) : null}
       <DataList rows={error ? [] : data?.rows} cols={cols} empty="No movements in this period."
-        onPress={(r) => { if (r.ref_table === INTAKE_REF && r.ref_id != null) router.navigate(`/intake/${r.ref_id}` as any); }} />
+        onPress={(r) => { if (OPENS[r.ref_table] && r.ref_id != null) router.navigate(`${OPENS[r.ref_table]}/${r.ref_id}` as any); }} />
     </Screen>
   );
 }

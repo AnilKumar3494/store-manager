@@ -1,14 +1,13 @@
 // Shared by the new-batch and detail screens of Production. Nothing is required.
 import React from 'react';
-import { Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { GRADES, batchMinutes, cleanNumber, rawKey, yieldPct } from '@oilstore/shared';
 import { api } from './api';
 import { FormFields, useMasters, type Choice, type FieldDef } from './form';
 import { Photos } from './photos';
 import { colors, styles } from './theme';
-import { Stat, Txt, fmt, toYmd, today } from './ui';
+import { Stat, Txt, fmt, toYmd, today, withLink } from './ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 
@@ -237,10 +236,7 @@ export function ProductionForm({ values, onChange, saved, files, onFiles }: {
       {section(outputFields, true)}
 
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Wastage and Remarks</Txt>
-      <Txt muted>
-        For the record only: wastage and damage do not change stock. To take damaged stock out, use{' '}
-        <Text style={styles.link} accessibilityRole="link" onPress={() => router.push('/stock/adjust' as any)}>Stock &gt; Adjust</Text>.
-      </Txt>
+      <Txt muted>{withLink('For the record only: wastage and damage do not change stock.', 'Take damaged stock out in Stock > Adjust', '/stock/adjust')}</Txt>
       {section(wastageFields)}
       <View style={styles.statRow}>
         <Stat label="Total production time" value={duration(batchMinutes(values.start_time, values.end_time))} />

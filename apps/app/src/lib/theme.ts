@@ -199,6 +199,9 @@ export const styles = StyleSheet.create({
     flexBasis: rem(size.fieldBasis * 2 + space.md), maxWidth: '100%',
   },
   formCard: { gap: rem(space.md) },
+  // one line of a sale (a product with its quantity and rate), boxed so the lines stay apart
+  saleLine: { borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.md), padding: rem(space.md), gap: rem(space.md), backgroundColor: colors.rowAlt },
+  saleLineHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: rem(space.sm) },
   sectionTitle: { marginTop: rem(space.md) },
   // photos (invoice pictures)
   photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md) },

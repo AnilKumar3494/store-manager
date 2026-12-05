@@ -16,7 +16,7 @@ import { Banner, Btn, Field, errText } from './ui';
  */
 export function Photos({ base, owner, ownerId, kind, fallback = kind, label, hint, files, onChange }: {
   base: string; owner: string; ownerId?: string | number | null; kind: string; fallback?: string;
-  label: string; hint?: string; files: any[]; onChange: (files: any[]) => void;
+  label: string; hint?: React.ReactNode; files: any[]; onChange: (files: any[]) => void;
 }) {
   const mine = files.filter((f) => (f.kind ?? fallback) === kind);
   const [busy, setBusy] = useState('');

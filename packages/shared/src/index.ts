@@ -12,6 +12,10 @@ export const MASTER_KINDS = [
   { kind: 'customer', label: 'Customers', single: 'Customer' },
   { kind: 'product', label: 'Products', single: 'Product' },
   { kind: 'location', label: 'Locations / tanks', single: 'Location' },
+  // the seller's own name, address, phone and GSTIN, printed on sales invoices (the first active one is used)
+  { kind: 'business', label: 'Our business', single: 'Business' },
+  // named discounts offered on sale lines: data.pct (a %) or data.amount (₹ off a line)
+  { kind: 'discount', label: 'Discounts', single: 'Discount' },
 ] as const;
 
 export type MasterKind = (typeof MASTER_KINDS)[number]['kind'];
@@ -46,6 +50,8 @@ export const MOVE_LABELS: Record<string, string> = {
   output: 'Production output',
   output_correction: 'Output correction',
   dispatch: 'Dispatch',
+  sale: 'Sale',
+  sale_correction: 'Sale correction',
   damage: 'Damage',
   adjust: 'Adjustment',
   closing_adjust: 'Closing adjustment',
@@ -134,4 +140,99 @@ export function cleanNumber(v: any): any {
     s = s.replace(/,/g, '');
   }
   return /^-?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : v;
+}
+
+/** What the stock ledger stores (ref_table) for rows written by a sale. */
+export const SALE_REF = 'sales';
+
+export const SALES_CHANNELS = ['Online', 'Offline', 'Wholesale'];
+export const PAYMENT_STATUSES = ['Paid', 'Partial', 'Unpaid'];
+/** How the customer paid. */
+export const PAYMENT_MODES = ['Cash', 'Card', 'UPI'];
+/** Usual pack sizes, offered as chips on a sale line. The quantity is still in the product's unit. */
+export const PACK_SIZES = ['500 ml', '1 litre', '5 litres', '15 litres', 'Bulk'];
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The money of one sale line: taxable = qty x rate - discount, GST on that, amount = taxable + GST. The discount is
+ * discount_pct % of qty x rate when a % is set, else the ₹ typed in discount.
+ * A line without quantity or rate has no amount (nulls). Used by the API (which stores it) and the app (live).
+ */
+export function saleLine(l: any): { gross: number | null; discount: number | null; taxable: number | null; gst_amount: number | null; amount: number | null } {
+  const qty = numOrNull(cleanNumber(l?.qty)), rate = numOrNull(cleanNumber(l?.rate));
+  if (qty == null || rate == null) return { gross: null, discount: null, taxable: null, gst_amount: null, amount: null };
+  const gross = round2(qty * rate);
+  const pct = numOrNull(cleanNumber(l?.discount_pct));
+  const discount = pct != null ? round2(gross * pct / 100) : numOrNull(cleanNumber(l?.discount));
+  const taxable = round2(gross - (discount ?? 0));
+  const gst = round2(taxable * (numOrNull(cleanNumber(l?.gst_pct)) ?? 0) / 100);
+  return { gross, discount, taxable, gst_amount: gst, amount: round2(taxable + gst) };
+}
+
+/**
+ * The money of a whole sale. On top of each line's own discount the sale may carry:
+ * - extra_discount (₹, before GST): spread over the priced lines in proportion to their value after their own discount
+ *   (each line's share rounded to paise, what is left over on the last one), so GST is charged on the lower amount;
+ * - round_off (₹, after GST, plus or minus): added to the total as it is.
+ * Lines without quantity or rate add nothing. Totals are null while no line is priced (round-off alone still counts).
+ */
+export function saleCompute(lines: any[] = [], head: any = {}) {
+  const extra = numOrNull(cleanNumber(head?.extra_discount)) ?? 0;
+  const round = numOrNull(cleanNumber(head?.round_off)) ?? 0;
+  const base = lines.map((l) => saleLine(l));
+  const priced = base.map((m, i) => i).filter((i) => base[i].amount != null);
+  const sumT = priced.reduce((a, i) => a + base[i].taxable!, 0);
+  const share: number[] = lines.map(() => 0);
+  if (extra && sumT) {
+    let given = 0;
+    priced.forEach((i, n) => {
+      share[i] = n === priced.length - 1 ? round2(extra - given) : round2(extra * base[i].taxable! / sumT);
+      given = round2(given + share[i]);
+    });
+  }
+  const out = base.map((m, i) => {
+    if (m.amount == null) return { ...m, extra_share: null as number | null };
+    const taxable = round2(m.taxable! - share[i]);
+    const gst = round2(taxable * (numOrNull(cleanNumber(lines[i]?.gst_pct)) ?? 0) / 100);
+    return { ...m, extra_share: share[i] || null, taxable, gst_amount: gst, amount: round2(taxable + gst) };
+  });
+  let subtotal = 0, discount = 0, gst = 0, total = 0;
+  for (const i of priced) {
+    subtotal += out[i].gross!; discount += out[i].gross! - out[i].taxable!; gst += out[i].gst_amount!; total += out[i].amount!;
+  }
+  const any = priced.length > 0 || round !== 0;
+  return {
+    lines: out,
+    totals: any
+      ? { subtotal: round2(subtotal), discount_total: round2(discount), gst_total: round2(gst),
+          before_round: round2(total), round_off: round || null, total_value: round2(total + round) }
+      : { subtotal: null, discount_total: null, gst_total: null, before_round: null, round_off: null, total_value: null },
+  };
+}
+
+/** Totals of a sale (see saleCompute): subtotal, discount (lines + extra), GST, round-off, total. */
+export const saleTotals = (lines: any[] = [], head: any = {}) => saleCompute(lines, head).totals;
+
+/**
+ * What it takes to charge exactly `target` for these lines (their own discounts kept):
+ * - mode 'discount': an extra discount before GST, worked back through each line's GST rate, plus whatever paise
+ *   rounding leaves over as a round-off. A target above the total cannot be a discount, so it becomes a round-off up.
+ * - mode 'round': no extra discount, the whole difference as a round-off after GST.
+ * Returns { extra_discount, round_off }, or null when the target is not a number.
+ */
+export function chargeFor(lines: any[] = [], target: any, mode: 'discount' | 'round' = 'discount') {
+  const T = numOrNull(cleanNumber(target));
+  if (T == null) return null;
+  const plain = saleCompute(lines).totals.before_round ?? 0;
+  const roundOnly = { extra_discount: null as number | null, round_off: round2(T - plain) || null };
+  if (mode === 'round') return roundOnly;
+  const base = lines.map((l) => ({ m: saleLine(l), g: (numOrNull(cleanNumber(l?.gst_pct)) ?? 0) / 100 })).filter((x) => x.m.amount != null);
+  const sumT = base.reduce((a, x) => a + x.m.taxable!, 0);
+  if (!sumT || T >= plain) return roundOnly;
+  // each ₹1 of extra discount takes (1 + that line's GST) off the total, weighted by the line's share
+  const perRupee = base.reduce((a, x) => a + (x.m.taxable! / sumT) * (1 + x.g), 0);
+  const extra = round2((plain - T) / perRupee);
+  const got = saleCompute(lines, { extra_discount: extra }).totals.before_round ?? 0;
+  return { extra_discount: extra, round_off: round2(T - got) || null };
 }

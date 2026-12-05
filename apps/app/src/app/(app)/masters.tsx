@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { MASTER_KINDS, PRODUCT_TYPES } from '@oilstore/shared';
@@ -19,7 +20,7 @@ const addressFields: FieldDef[] = [
   { key: 'district', label: 'District' }, { key: 'state', label: 'State' },
   { key: 'pin', label: 'PIN code', keyboard: 'number-pad' },
 ];
-const PARTY = ['supplier', 'customer'];
+const PARTY = ['supplier', 'customer', 'business'];
 
 /** Extra fields per list, on top of Name. All optional. Lists not named here have only a name. */
 const extra: Record<string, FieldDef[]> = {
@@ -30,17 +31,29 @@ const extra: Record<string, FieldDef[]> = {
     { key: 'material_id', label: 'Made from', type: 'master', master: 'material', hint: 'The raw material this product comes from' },
     { key: 'product_type', label: 'Type', type: 'chips', choices: PRODUCT_TYPES },
     // used for the value of production (Production totals and batch detail)
-    { key: 'price', label: 'Selling price (₹)', type: 'number', hint: 'Per litre for oil, per kg for oil cake' },
+    { key: 'price', label: 'Selling price (₹)', type: 'number', hint: 'Per litre for oil, per kg for oil cake. Filled in as the rate on a sale.' },
+    { key: 'gst_pct', label: 'GST %', type: 'number', hint: 'Filled in on a sale line' },
   ],
   supplier: [...contactFields, ...addressFields],
   customer: [...contactFields, ...addressFields],
+  // the seller printed at the top of every sales invoice (the first active entry is used)
+  // named discounts for sale lines: a % or a fixed ₹ amount
+  discount: [
+    { key: 'pct', label: 'Discount %', type: 'number', hint: 'Of quantity x rate on a sale line' },
+    { key: 'amount', label: 'Or a fixed amount (₹)', type: 'number', hint: 'Off one sale line. Used when no % is set.' },
+  ],
+  business: [...contactFields, { key: 'gstin', label: 'GSTIN' }, ...addressFields],
   employee: [phone],
   location: [{ key: 'type', label: 'Type', type: 'select', choices: choice(['Warehouse', 'Storage bin', 'Oil tank']) }],
 };
 
 export default function Masters() {
   const qc = useQueryClient();
-  const [kind, setKind] = useState<string>('material');
+  // ?kind=discount opens that list (links from other screens, e.g. a sale's discount hint)
+  const param = useLocalSearchParams<{ kind?: string }>().kind;
+  const known = (k?: string) => (MASTER_KINDS.some((m) => m.kind === k) ? k! : null);
+  const [kind, setKind] = useState<string>(known(param) ?? 'material');
+  useEffect(() => { const k = known(param); if (k) { setKind(k); setEditing(null); } }, [param]);
   const [editing, setEditing] = useState<any | null>(null); // the item being edited, {} for a new one, null = form closed
   const [v, set, setAll] = useValues<Record<string, any>>({});
   const [error, setError] = useState('');
@@ -99,7 +112,7 @@ export default function Masters() {
           {party ? (
             <>
               <Txt bold color={colors.primary} style={styles.sectionTitle}>Contact</Txt>
-              <FormFields fields={[fields[0], ...contactFields]} values={v} onChange={set} />
+              <FormFields fields={fields.filter((f) => !addressFields.includes(f))} values={v} onChange={set} />
               <Txt bold color={colors.primary} style={styles.sectionTitle}>Address</Txt>
               <FormFields fields={addressFields} values={v} onChange={set} pairs />
             </>

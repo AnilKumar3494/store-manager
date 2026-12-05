@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { colors, font, styles } from '@/lib/theme';
-import { Badge, Banner, Btn, Chips, DataList, Screen, Txt, errText, fmt, type Col } from '@/lib/ui';
+import { Badge, Banner, Btn, Chips, DataList, Screen, Txt, errText, fmt, withLink, type Col } from '@/lib/ui';
 
 const FILTERS = [
   { value: 'raw', label: 'Raw materials' },
@@ -126,7 +126,7 @@ export default function Stock() {
       <DataList rows={error ? [] : rows} cols={cols}
         onPress={(r) => setOpen(open === r.item_key ? '' : r.item_key)}
         detail={(r) => (open === r.item_key ? <Breakdown item={r} split={split} onSplit={setSplit} /> : null)}
-        empty={filter === 'low' ? 'Nothing is low.' : 'No items. Add raw materials and products in Master data.'} />
+        empty={filter === 'low' ? 'Nothing is low.' : withLink('No items yet.', 'Add raw materials and products in Master data', '/masters')} />
     </Screen>
   );
 }

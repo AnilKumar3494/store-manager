@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { ProductionForm, batchBody, productionValues } from '@/lib/productionForm';
 import { colors, font, styles } from '@/lib/theme';
-import { Badge, Banner, BatchStatus, Btn, Card, DataList, KV, Screen, Txt, dateTime, errText, fmt, money, type Col } from '@/lib/ui';
+import { Badge, Banner, BatchStatus, Btn, Card, DataList, KV, Screen, Txt, dateTime, errText, fmt, money, withLink, type Col } from '@/lib/ui';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 
@@ -40,7 +40,7 @@ function BatchValue({ b }: { b: any }) {
       <KV label="Output value" value={out} />
       <KV label="Seed cost" value={seed} />
       <KV label="Margin" value={margin} />
-      <Txt muted>Selling prices from Master data, seed rate from the source lot's intake entry, as they are now.</Txt>
+      <Txt muted>{withLink("Selling prices from Master data, seed rate from the source lot's intake entry, as they are now.", 'Set selling prices in Master data > Products', '/masters?kind=product')}</Txt>
     </Card>
   );
 }

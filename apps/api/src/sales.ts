@@ -1,0 +1,266 @@
+// Sales: one sale = one invoice, a header plus lines. Nothing is required; an empty sale saves.
+// Stock: each line's quantity leaves finished-goods stock (fg:<productId>) when the sale is saved.
+import type { FastifyInstance } from 'fastify';
+import type pg from 'pg';
+import { PAYMENT_STATUSES, SALE_REF, cleanNumber, fgKey, saleCompute } from '@oilstore/shared';
+import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
+import { postLedger } from './ledger.js';
+import { invoiceHtml } from './invoice.js';
+
+const COLS = ['sale_date', 'invoice_no', 'customer_id', 'channel', 'payment_status', 'payment_mode', 'dispatch_date', 'delivery_details', 'remarks', 'extra_discount', 'round_off'];
+const LINE_COLS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount', 'discount_pct', 'discount_id', 'gst_pct'];
+
+// The day a sale belongs to in the date filter: its sale date, else the day it was entered (India time)
+const DAY = `COALESCE(s.sale_date, (s.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
+
+// Per sale: how many lines, the products in words, and the quantity per unit (litres of oil, kg of cake)
+const LINE_SUMMARY = `
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS line_count,
+             string_agg(DISTINCT p.name, ', ') AS products,
+             SUM(sl.qty) FILTER (WHERE p.data->>'unit' = 'litre') AS litres,
+             SUM(sl.qty) FILTER (WHERE p.data->>'unit' = 'kg') AS kg
+        FROM sale_lines sl LEFT JOIN master_items p ON p.id = sl.product_id
+       WHERE sl.sale_id = s.id) li ON true`;
+
+const SELECT = `
+  SELECT s.*, ${DAY} AS day, c.name AS customer_name, li.line_count, li.products, li.litres, li.kg
+    FROM sales s
+    LEFT JOIN master_items c ON c.id = s.customer_id ${LINE_SUMMARY}`;
+
+/** ?payment= of a request: Paid | Partial | Unpaid, 'none' (not set), anything else = all. */
+const paymentOf = (q: any) => (PAYMENT_STATUSES.includes(q?.payment) || q?.payment === 'none' ? q.payment : null);
+const ymdOrNull = (v: any) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? v : null);
+
+// WHERE for the list and the summary: $1 from, $2 to, $3 payment, $4 customer id
+const WHERE = `($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)
+   AND ($3::text IS NULL OR ($3 = 'none' AND s.payment_status IS NULL) OR s.payment_status = $3)
+   AND ($4::int IS NULL OR s.customer_id = $4)`;
+const whereArgs = (q: any) => [ymdOrNull(q?.from), ymdOrNull(q?.to), paymentOf(q), /^\d+$/.test(String(q?.customer_id ?? '')) ? Number(q.customer_id) : null];
+
+const DATES: Record<string, string> = { sale_date: 'Sale date', dispatch_date: 'Dispatch date' };
+/** Dates must be YYYY-MM-DD; other text is refused with the field named. */
+const HEAD_NUMBERS: Record<string, string> = { extra_discount: 'Extra discount', round_off: 'Round off' };
+/** Dates must be YYYY-MM-DD, the two money fields numbers (cleaned like the lines); other text is refused with the field named. */
+function notADate(row: Record<string, any>) {
+  for (const [k, label] of Object.entries(HEAD_NUMBERS)) {
+    if (row[k] == null) continue;
+    row[k] = cleanNumber(row[k]);
+    if (typeof row[k] !== 'number') return { field: k, error: `${label} is not a number: "${row[k]}"` };
+  }
+  for (const [k, label] of Object.entries(DATES)) {
+    if (row[k] != null && !/^\d{4}-\d{2}-\d{2}$/.test(String(row[k]))) return { field: k, error: `${label} is not a date: "${row[k]}"` };
+  }
+  return null;
+}
+
+const LINE_NUMBERS: Record<string, string> = { qty: 'Quantity', rate: 'Rate', discount: 'Discount', discount_pct: 'Discount %', gst_pct: 'GST %' };
+const ID_FIELDS: Record<string, string> = { product_id: 'Product', discount_id: 'Discount' };
+
+/**
+ * The lines as sent: only known fields, '' = empty, fully empty lines dropped, numbers cleaned ("₹1,200" -> 1200).
+ * Returns { lines } or { bad: { field, line, error } } for the first number that is still not a number
+ * (line = its place in the list as sent, from 0).
+ */
+function cleanLines(raw: any): { lines: Record<string, any>[]; bad?: undefined } | { bad: { field: string; line: number; error: string } } {
+  const lines: Record<string, any>[] = [];
+  const list = Array.isArray(raw) ? raw : [];
+  for (let i = 0; i < list.length; i++) {
+    const l = pick(list[i], LINE_COLS);
+    if (LINE_COLS.every((k) => l[k] == null)) continue;
+    for (const [k, label] of Object.entries(LINE_NUMBERS)) {
+      if (l[k] == null) continue;
+      l[k] = cleanNumber(l[k]);
+      if (typeof l[k] !== 'number') return { bad: { field: k, line: i, error: `Line ${i + 1}: ${label} is not a number: "${l[k]}"` } };
+    }
+    for (const [k, label] of Object.entries(ID_FIELDS)) {
+      if (l[k] != null && !/^\d+$/.test(String(l[k]))) return { bad: { field: k, line: i, error: `Line ${i + 1}: ${label} is not one from the list` } };
+    }
+    lines.push({ ...l, line_no: lines.length + 1 });
+  }
+  return { lines };
+}
+
+const linesOf = async (db: pg.PoolClient | typeof pool, saleId: number) => (await db.query(
+  `SELECT sl.*, p.name AS product_name, p.data->>'unit' AS unit, d.name AS discount_name
+     FROM sale_lines sl LEFT JOIN master_items p ON p.id = sl.product_id
+     LEFT JOIN master_items d ON d.id = sl.discount_id
+    WHERE sl.sale_id = $1 ORDER BY sl.line_no, sl.id`, [saleId])).rows;
+
+/**
+ * Replace the sale's lines with these, with their money worked out (each line's own discount, its share of the sale's
+ * extra discount, GST, amount), and store the sale's totals. `head` is the sale as saved (extra_discount, round_off).
+ * A % discount is kept as the % and as the ₹ it comes to (null while qty or rate is missing).
+ */
+async function writeLines(c: pg.PoolClient, head: any, lines: Record<string, any>[]) {
+  const { lines: money, totals } = saleCompute(lines, head);
+  await c.query(`DELETE FROM sale_lines WHERE sale_id = $1`, [head.id]);
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], m = money[i];
+    await insertRow(c, 'sale_lines', {
+      ...l, sale_id: head.id, discount: l.discount_pct != null ? m.discount : l.discount ?? null,
+      extra_share: m.extra_share, taxable: m.taxable, gst_amount: m.gst_amount, amount: m.amount,
+    });
+  }
+  const { before_round: _b, ...stored } = totals;
+  return updateRow(c, 'sales', head.id, stored);
+}
+
+/** A saved line back as it was sent (the money columns are worked out again). */
+const asSent = (l: any) => Object.fromEntries(LINE_COLS.map((k) => [k, l[k] ?? null]).concat([['line_no', l.line_no]]));
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * Make the ledger agree with the sale. Works out what the sale should hold in stock (minus each line's quantity
+ * on its product; lines of the same product add up), compares it with the ledger rows already written for it,
+ * and adds a row only for each difference. Saving twice adds nothing. Removals first, so a refused one stops
+ * the save before anything is added back.
+ */
+async function syncStock(c: pg.PoolClient, rec: any, lines: any[], allowNegative = false) {
+  const want = new Map<string, number>();
+  for (const l of lines) {
+    const n = Number(l.qty);
+    if (l.product_id != null && l.qty != null && n) want.set(fgKey(l.product_id), round3((want.get(fgKey(l.product_id)) ?? 0) - n));
+  }
+  const have = new Map<string, number>();
+  const r = await c.query(
+    `SELECT item_key, SUM(qty_delta) AS q FROM stock_ledger WHERE ref_table=$2 AND ref_id=$1 GROUP BY item_key`, [rec.id, SALE_REF]);
+  for (const row of r.rows) have.set(row.item_key, Number(row.q));
+
+  const keys = [...new Set([...want.keys(), ...have.keys()])].sort();
+  const diffs = keys.map((k) => ({ k, diff: round3((want.get(k) ?? 0) - (have.get(k) ?? 0)) }))
+    .filter((d) => d.diff !== 0).sort((a, b) => a.diff - b.diff);
+  for (const { k, diff } of diffs) {
+    await postLedger(c, {
+      itemKey: k, qty: diff, moveType: have.has(k) ? 'sale_correction' : 'sale',
+      refTable: SALE_REF, refId: rec.id, note: rec.invoice_no, entryDate: rec.dispatch_date ?? rec.sale_date,
+    }, allowNegative);
+  }
+  const posted = [...want.values()].some((q) => q !== 0);
+  return posted === rec.posted ? rec : updateRow(c, 'sales', rec.id, { posted });
+}
+
+export function salesRoutes(app: FastifyInstance) {
+  // ?from=&to= (YYYY-MM-DD, by sale date; none: the day it was entered), ?payment=Paid|Partial|Unpaid|none, ?customer_id=
+  app.get('/sales', async (req) => {
+    const r = await pool.query(`${SELECT} WHERE ${WHERE} ORDER BY ${DAY} DESC, s.id DESC LIMIT 500`, whereArgs(req.query));
+    return r.rows;
+  });
+
+  // Totals of the sales the list shows (same filters, no row limit), and per payment status the count and value
+  // of the period whatever ?payment= is (for the filter chips).
+  app.get('/sales/summary', async (req) => {
+    const args = whereArgs(req.query);
+    const t = (await pool.query(
+      `SELECT count(*)::int AS sales, COALESCE(SUM(s.total_value), 0) AS total_value, COALESCE(SUM(s.gst_total), 0) AS gst_total,
+              COALESCE(SUM(s.total_value) FILTER (WHERE s.payment_status IS DISTINCT FROM 'Paid'), 0) AS not_paid_value,
+              SUM(li.litres) AS litres, SUM(li.kg) AS kg
+         FROM sales s ${LINE_SUMMARY} WHERE ${WHERE}`, args)).rows[0];
+    const counts: Record<string, number> = { all: 0, Paid: 0, Partial: 0, Unpaid: 0, none: 0 };
+    for (const c of (await pool.query(
+      `SELECT COALESCE(s.payment_status, 'none') AS p, count(*)::int AS n FROM sales s WHERE ${WHERE} GROUP BY 1`,
+      [args[0], args[1], null, args[3]])).rows) {
+      counts[c.p] = (counts[c.p] ?? 0) + c.n;
+      counts.all += c.n;
+    }
+    return { totals: t, counts };
+  });
+
+  // What earlier sales say, for pre-filling a new one: per customer + product the last line (rate, GST %, pack size),
+  // per product the last line to anyone, and per customer the last channel and payment type.
+  app.get('/sales/recent', async () => {
+    const byCustomer = await pool.query(
+      `SELECT DISTINCT ON (s.customer_id, sl.product_id) s.customer_id, sl.product_id, sl.rate, sl.gst_pct, sl.packaging_size,
+              s.invoice_no, ${DAY} AS day
+         FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id
+        WHERE s.customer_id IS NOT NULL AND sl.product_id IS NOT NULL
+        ORDER BY s.customer_id, sl.product_id, s.id DESC, sl.line_no DESC`);
+    const byProduct = await pool.query(
+      `SELECT DISTINCT ON (sl.product_id) sl.product_id, sl.rate, sl.gst_pct, sl.packaging_size
+         FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id
+        WHERE sl.product_id IS NOT NULL ORDER BY sl.product_id, s.id DESC, sl.line_no DESC`);
+    const last = (col: string) => pool.query(
+      `SELECT DISTINCT ON (customer_id) customer_id, ${col} AS value FROM sales
+        WHERE customer_id IS NOT NULL AND ${col} IS NOT NULL ORDER BY customer_id, id DESC`);
+    const channels = (await last('channel')).rows.map((r) => ({ customer_id: r.customer_id, channel: r.value }));
+    const modes = (await last('payment_mode')).rows.map((r) => ({ customer_id: r.customer_id, payment_mode: r.value }));
+    return { customer_lines: byCustomer.rows, product_lines: byProduct.rows, channels, modes };
+  });
+
+  // One sale, with its lines and the stock ledger rows it caused
+  app.get('/sales/:id', async (req, reply) => {
+    const id = Number((req.params as any).id);
+    if (!Number.isInteger(id)) return reply.code(404).send({ error: 'Sale not found' });
+    const rec = (await pool.query(`${SELECT} WHERE s.id=$1`, [id])).rows[0];
+    if (!rec) return reply.code(404).send({ error: 'Sale not found' });
+    const ledger = await pool.query(
+      `SELECT l.id, l.ts, l.entry_date, l.item_key, l.qty_delta, l.move_type, m.name AS item_name, m.data->>'unit' AS unit
+         FROM stock_ledger l
+         LEFT JOIN master_items m ON m.id::text = split_part(l.item_key, ':', 2)
+        WHERE l.ref_table=$2 AND l.ref_id=$1 ORDER BY l.id`, [id, SALE_REF]);
+    return { ...rec, lines: await linesOf(pool, id), ledger: ledger.rows };
+  });
+
+  // The invoice as a printable page (A4). ?print=1 opens the browser's print window by itself (Save as PDF there).
+  app.get('/sales/:id/invoice', async (req, reply) => {
+    const id = Number((req.params as any).id);
+    const rec = Number.isInteger(id) ? (await pool.query(`${SELECT} WHERE s.id=$1`, [id])).rows[0] : null;
+    if (!rec) return reply.code(404).type('text/html').send('<p>Sale not found</p>');
+    const customer = rec.customer_id != null
+      ? (await pool.query(`SELECT * FROM master_items WHERE id=$1`, [rec.customer_id])).rows[0] : null;
+    const business = (await pool.query(
+      `SELECT * FROM master_items WHERE kind='business' AND active ORDER BY id LIMIT 1`)).rows[0] ?? null;
+    const html = invoiceHtml({ sale: rec, lines: await linesOf(pool, id), customer, business, autoPrint: (req.query as any)?.print === '1' });
+    return reply.type('text/html; charset=utf-8').send(html);
+  });
+
+  // override: true lets stock go below zero; audit-logged.
+  // invoice_no left empty: the server gives SI-NNNN.
+  app.post('/sales', async (req, reply) => {
+    const body = (req.body ?? {}) as any;
+    const row = pick(body, COLS);
+    const override = body.override === true;
+    const bad = notADate(row);
+    if (bad) return reply.code(400).send(bad);
+    const cl = cleanLines(body.lines);
+    if (cl.bad) return reply.code(400).send(cl.bad);
+    return tx(async (c) => {
+      if (row.invoice_no == null || String(row.invoice_no).trim() === '') {
+        const seq = (await c.query(`SELECT nextval('sale_seq') AS n`)).rows[0].n;
+        row.invoice_no = `SI-${String(seq).padStart(4, '0')}`;
+      }
+      let rec = await insertRow(c, 'sales', row);
+      rec = await writeLines(c, rec, cl.lines);
+      rec = await syncStock(c, rec, cl.lines, override);
+      const lines = await linesOf(c, rec.id);
+      await audit(c, undefined, override ? 'create (override)' : 'create', 'sales', rec.id, null, { ...rec, lines });
+      return { ...rec, lines };
+    });
+  });
+
+  // Send only what changes. `lines`, when sent, replaces every line; stock is corrected with new ledger rows.
+  app.put('/sales/:id', async (req, reply) => {
+    const id = Number((req.params as any).id);
+    const body = (req.body ?? {}) as any;
+    const row = pick(body, COLS);
+    const override = body.override === true;
+    const bad = notADate(row);
+    if (bad) return reply.code(400).send(bad);
+    const cl = cleanLines(body.lines);
+    if (cl.bad) return reply.code(400).send(cl.bad);
+    return tx(async (c) => {
+      const old = (await c.query(`SELECT * FROM sales WHERE id=$1 FOR UPDATE`, [id])).rows[0];
+      if (!old) return reply.code(404).send({ error: 'Sale not found' });
+      const oldLines = await linesOf(c, id);
+      let rec = await updateRow(c, 'sales', id, row);
+      // lines are always worked out again: a new extra discount changes every line's share
+      const lines = 'lines' in body ? cl.lines : oldLines.map(asSent);
+      rec = await writeLines(c, rec, lines);
+      rec = await syncStock(c, rec, lines, override);
+      const newLines = await linesOf(c, id);
+      await audit(c, undefined, override ? 'update (override)' : 'update', 'sales', id, { ...old, lines: oldLines }, { ...rec, lines: newLines });
+      return { ...rec, lines: newLines };
+    });
+  });
+}

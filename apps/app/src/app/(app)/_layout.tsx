@@ -7,11 +7,13 @@ import { Txt, useTablet, useWide } from '@/lib/ui';
 
 interface NavItem { href: string; label: string; tab?: boolean; short?: string } // short: the label on the phone tab bar
 
-// Menu order (the user, 2026-12-02): Production, Raw Material Intake, Reports, Stock, Dashboard, Master Data.
-// Phone tab bar: the `tab` items in this order (Production, Intake, Stock), then More with everything else.
+// Menu order (the user, 2026-12-02; Sales added after Intake on 2026-12-05): Production, Raw Material Intake, Sales,
+// Reports, Stock, Dashboard, Master Data. Phone tab bar: the `tab` items in this order (Production, Intake, Sales, Stock),
+// then More with everything else.
 export const NAV: NavItem[] = [
   { href: '/production', label: 'Production', tab: true },
   { href: '/intake', label: 'Raw Material Intake', short: 'Intake', tab: true },
+  { href: '/sales', label: 'Sales', tab: true },
   { href: '/reports', label: 'Reports' },
   { href: '/stock', label: 'Stock', tab: true },
   { href: '/dashboard', label: 'Dashboard' },

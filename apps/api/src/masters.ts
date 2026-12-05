@@ -6,7 +6,7 @@ import { audit, insertRow, pool, tx, updateRow } from './db.js';
 const blank = (v: any) => (v === '' || v === undefined ? null : v);
 
 // Number fields kept in data: "₹1,200" or "50 kg" is stored as plain "1200" / "50". Anything else is kept as typed.
-const DATA_NUMBERS = ['price', 'min_stock'];
+const DATA_NUMBERS = ['price', 'min_stock', 'gst_pct', 'pct', 'amount'];
 function cleanData(data: any) {
   if (!data || typeof data !== 'object') return data ?? {};
   const out = { ...data };
