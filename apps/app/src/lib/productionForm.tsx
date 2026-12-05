@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { GRADES, batchMinutes, cleanNumber, rawKey, yieldPct } from '@oilstore/shared';
 import { api } from './api';
 import { FormFields, useMasters, type Choice, type FieldDef } from './form';
+import { Photos } from './photos';
 import { colors, styles } from './theme';
 import { Stat, Txt, fmt, toYmd, today } from './ui';
 
@@ -26,7 +27,7 @@ export const inputFields: FieldDef[] = [
   // a list, not a dropdown: lot names are long, and the quantity left must stay visible on a phone
   { key: 'lot_id', label: 'Source lot (intake)', type: 'list' },
   { key: 'input_qty_kg', label: 'Input quantity (kg)', type: 'number', hint: 'Taken out of raw material stock' },
-  { key: 'input_moisture', label: 'Input moisture %', type: 'number' },
+  { key: 'input_moisture', label: 'Production moisture %', type: 'number', hint: 'Measured at production, before crushing' },
 ];
 
 export const timeFields: FieldDef[] = [
@@ -102,8 +103,9 @@ const same = (a: any, b: any) => set(a) && String(a) === String(b);
  * The input fields, with production time and yields shown live while typing.
  * `saved` is the batch as it is stored (detail screen), used to name its lot when that lot has no stock left.
  */
-export function ProductionForm({ values, onChange, saved }: {
+export function ProductionForm({ values, onChange, saved, files, onFiles }: {
   values: Record<string, any>; onChange: (key: string, v: any) => void; saved?: any;
+  files: any[]; onFiles: (files: any[]) => void; // the batch's photos (moisture meter)
 }) {
   const { data: stock } = useQuery({ queryKey: ['stock'], queryFn: () => api<any[]>('/stock'), staleTime: 0 });
   const { data: products } = useMasters('product', true);
@@ -176,6 +178,10 @@ export function ProductionForm({ values, onChange, saved }: {
       };
     }
     if (f.key === 'input_qty_kg' && lotHint) return { ...f, ...lotHint };
+    // the lot's intake reading, to compare with; it is not filled in
+    if (f.key === 'input_moisture' && picked?.moisture_pct != null) {
+      return { ...f, hint: `Measured at production. This lot was ${fmt(picked.moisture_pct)}% at intake.` };
+    }
     if (f.key === 'oil_product_id') return { ...f, choices: productChoices('oil', values.oil_product_id), master: 'product', addData: newProduct('oil') };
     if (f.key === 'cake_product_id') return { ...f, choices: productChoices('cake', values.cake_product_id), master: 'product', addData: newProduct('cake') };
     return f;
@@ -193,25 +199,20 @@ export function ProductionForm({ values, onChange, saved }: {
         else if (set(cur?.data?.material_id) && !same(cur.data.material_id, materialId)) patch[k] = '';
       }
     };
-    // the lot's sample moisture from intake, only while the batch has none of its own
-    const moistureOf = (lot: any) => {
-      if (lot?.moisture_pct != null && !set(values.input_moisture)) patch.input_moisture = String(lot.moisture_pct);
-    };
+    // moisture is never copied from intake: the batch records its own reading at production
     if (key === 'material_id') {
       // its oldest lot that still holds stock, and that lot's grade
       const lot = set(v) ? lotsOf(v)[0] : undefined;
       patch.lot_id = lot?.lot_id ?? '';
       if (lot?.grade) patch.grade = lot.grade;
-      moistureOf(lot);
       if (set(v)) productsFor(v);
     }
     if (key === 'lot_id' && set(v)) {
-      // a lot brings its material, grade and moisture with it
+      // a lot brings its material and grade with it
       const o = owner(v);
       const lot = o?.lots.find((l: any) => same(l.lot_id, v));
       if (o && !same(o.id, values.material_id)) { patch.material_id = o.id; productsFor(o.id); }
       if (lot?.grade) patch.grade = lot.grade;
-      moistureOf(lot);
     }
     for (const [k, x] of Object.entries(patch)) onChange(k, x);
   };
@@ -223,6 +224,11 @@ export function ProductionForm({ values, onChange, saved }: {
 
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Raw Material Used</Txt>
       {section(inputFields)}
+      {/* a field sizes itself for the form grid, so the photos sit in a grid of their own */}
+      <View style={styles.formGrid}>
+        <Photos base="/production/files" owner="batch_id" ownerId={saved?.id} kind="moisture" label="Moisture photo"
+          hint="The moisture meter reading at production" files={files} onChange={onFiles} />
+      </View>
 
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Production Time</Txt>
       {section(timeFields)}

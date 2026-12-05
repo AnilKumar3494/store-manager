@@ -4,13 +4,13 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { ShareChart, TrendChart } from '@/lib/charts';
 import { DateRange } from '@/lib/form';
-import { styles } from '@/lib/theme';
+import { colors, styles } from '@/lib/theme';
 import { Banner, Screen, Stat, Txt, errText, fmt, toYmd } from '@/lib/ui';
 
 interface Share { id: number | null; name: string | null; value: any; batches: number }
 interface Data {
-  totals: { batches: number; input_kg: any; oil_litres: any; cake_kg: any; wastage_kg: any; yield_pct: any };
-  oils: Share[]; materials: Share[]; ganugas: Share[];
+  totals: { batches: number; input_kg: any; oil_litres: any; cake_kg: any; wastage_kg: any; total_minutes: number; yield_pct: any };
+  oils: Share[]; materials: Share[]; ganugas: Share[]; bulls: Share[]; bull_hours: Share[];
   days: { day: string; input_kg: any; oil_litres: any; batches: number }[];
 }
 
@@ -24,6 +24,10 @@ const last30 = () => {
 
 const shares = (rows?: Share[]) => (rows ?? []).map((r) => ({ label: r.name ?? 'Not set', value: Number(r.value) || 0 }));
 
+/** A green heading over a group of charts. */
+const Section = ({ title }: { title: string }) => <Txt bold color={colors.primary}>{title}</Txt>;
+
+// The page reads top to bottom: how much (the figures), how it went day by day, what was made, who did the work.
 export default function Dashboard() {
   const [[from, to], setRange] = useState(last30);
   const { data, error } = useQuery({
@@ -44,18 +48,33 @@ export default function Dashboard() {
           <Stat label="Oil" value={fmt(t.oil_litres, 3)} unit="L" />
           <Stat label="Oil cake" value={fmt(t.cake_kg, 3)} unit="kg" />
           <Stat label="Oil yield" value={t.yield_pct == null ? '-' : `${fmt(t.yield_pct)}%`} />
+          <Stat label="Hours run" value={fmt((t.total_minutes ?? 0) / 60, 1)} unit="h" />
         </View>
       ) : null}
       {data && !error ? (
-        <View style={styles.chartGrid}>
-          <ShareChart title="Oil by product" items={shares(data.oils)} unit="L" />
-          <ShareChart title="Raw material used" items={shares(data.materials)} unit="kg" />
-          <ShareChart title="Oil by Ganuga" items={shares(data.ganugas)} unit="L" />
-          <TrendChart title="Daily production" days={days.map((d) => d.day)} series={[
-            { label: 'Input', unit: 'kg', values: days.map((d) => Number(d.input_kg) || 0) },
-            { label: 'Oil', unit: 'L', values: days.map((d) => Number(d.oil_litres) || 0) },
-          ]} />
-        </View>
+        <>
+          <Section title="Day by Day" />
+          <View style={styles.chartGrid}>
+            <TrendChart title="Daily production" days={days.map((d) => d.day)} series={[
+              { label: 'Input', unit: 'kg', values: days.map((d) => Number(d.input_kg) || 0) },
+              { label: 'Oil', unit: 'L', values: days.map((d) => Number(d.oil_litres) || 0) },
+            ]} />
+          </View>
+
+          <Section title="What Was Made" />
+          <View style={styles.chartGrid}>
+            <ShareChart title="Oil by product" items={shares(data.oils)} unit="L" />
+            <ShareChart title="Raw material used" items={shares(data.materials)} unit="kg" />
+          </View>
+
+          <Section title="Who Did the Work" />
+          <View style={styles.chartGrid}>
+            <ShareChart title="Oil by Ganuga" items={shares(data.ganugas)} unit="L" />
+            <ShareChart title="Oil by bull" items={shares(data.bulls)} unit="L" />
+            <ShareChart title="Hours worked by bull" items={shares(data.bull_hours)} unit="h" digits={1}
+              empty="No batch in this period has a start and end time." />
+          </View>
+        </>
       ) : null}
       <Txt muted>Sales charts come with the Sales module.</Txt>
     </Screen>

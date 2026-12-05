@@ -1,35 +1,43 @@
 // Dashboard figures for the production charts. Read only: everything comes from the batches table and nothing is written.
 // GET /dashboard/production?from=YYYY-MM-DD&to=YYYY-MM-DD (both optional; anything that is not a date = no limit).
-// Same day rule as production (DAY). Quantities are summed as entered on the batches, whether or not they are in stock.
+// Same day rule as production (DAY). Draft batches (nothing entered) are left out, as in Reports.
+// Quantities are summed as entered on the batches, whether or not they are in stock.
 // Names come from master data; a missing one is null (the app shows "Not set"). No row limit.
 import type { FastifyInstance } from 'fastify';
 import { yieldPct } from '@oilstore/shared';
 import { pool } from './db.js';
-import { DAY } from './production.js';
+import { BATCH_STATUS, DAY } from './production.js';
 
-const PERIOD = `($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)`;
+const PERIOD = `($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2) AND ${BATCH_STATUS} <> 'draft'`;
 
 const period = (query: any) =>
   [query?.from, query?.to].map((v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? v : null));
 
-/** One share per item: SUM(column) over the period's batches, grouped by the master item in idCol. */
-const shareOf = (idCol: string, valueCol: string, args: any[]) => pool.query(
-  `SELECT b.${idCol} AS id, m.name, SUM(b.${valueCol}) AS value, count(*)::int AS batches
+/**
+ * One share per item: SUM(value) over the period's batches, grouped by the master item in idCol, biggest first.
+ * value is a batches column, or any SQL over b (e.g. hours from total_minutes); batches where it is empty are left out.
+ */
+const shareOf = (idCol: string, value: string, args: any[]) => pool.query(
+  `SELECT b.${idCol} AS id, m.name, SUM(${value}) AS value, count(*)::int AS batches
      FROM batches b LEFT JOIN master_items m ON m.id=b.${idCol}
-    WHERE ${PERIOD} AND b.${valueCol} IS NOT NULL
-    GROUP BY b.${idCol}, m.name ORDER BY SUM(b.${valueCol}) DESC, m.name NULLS LAST`, args).then((r) => r.rows);
+    WHERE ${PERIOD} AND ${value} IS NOT NULL
+    GROUP BY b.${idCol}, m.name ORDER BY SUM(${value}) DESC, m.name NULLS LAST`, args).then((r) => r.rows);
+
+const HOURS = `(NULLIF(b.total_minutes, 0) / 60.0)`;
 
 export function dashboardRoutes(app: FastifyInstance) {
   app.get('/dashboard/production', async (req) => {
     const args = period(req.query);
     const t = (await pool.query(
       `SELECT count(*)::int AS batches, SUM(b.input_qty_kg) AS input_kg, SUM(b.oil_litres) AS oil_litres,
-              SUM(b.cake_kg) AS cake_kg, SUM(b.wastage_kg) AS wastage_kg
+              SUM(b.cake_kg) AS cake_kg, SUM(b.wastage_kg) AS wastage_kg, COALESCE(SUM(b.total_minutes), 0)::int AS total_minutes
          FROM batches b WHERE ${PERIOD}`, args)).rows[0];
-    const [oils, materials, ganugas] = await Promise.all([
-      shareOf('oil_product_id', 'oil_litres', args), // oil litres per oil product
-      shareOf('material_id', 'input_qty_kg', args), // input kg per raw material
-      shareOf('ganuga_id', 'oil_litres', args), // oil litres per Ganuga
+    const [oils, materials, ganugas, bulls, bull_hours] = await Promise.all([
+      shareOf('oil_product_id', 'b.oil_litres', args), // oil litres per oil product
+      shareOf('material_id', 'b.input_qty_kg', args), // input kg per raw material
+      shareOf('ganuga_id', 'b.oil_litres', args), // oil litres per Ganuga
+      shareOf('bull_id', 'b.oil_litres', args), // oil litres per bull
+      shareOf('bull_id', HOURS, args), // hours worked per bull (batches with a start and end time)
     ]);
     // per day, from the first to the last day of the period (or of the batches, when a side is open),
     // with days that have no batch as zero
@@ -45,7 +53,7 @@ export function dashboardRoutes(app: FastifyInstance) {
         GROUP BY g.day ORDER BY g.day`, args)).rows;
     return {
       totals: { ...t, yield_pct: yieldPct(t.oil_litres, t.input_kg) },
-      oils, materials, ganugas, days,
+      oils, materials, ganugas, bulls, bull_hours, days,
     };
   });
 }

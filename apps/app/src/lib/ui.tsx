@@ -269,6 +269,48 @@ export function DataList({ rows, cols, onPress, detail, empty = 'Nothing here ye
   );
 }
 
+/**
+ * Cards of one's own making in a grid: as many columns as fit cards of at least `min` rem (one on phones).
+ * Cards in a row are as tall as the tallest. Loading spinner while `items` is undefined, `empty` when none.
+ */
+export function CardGrid<T>({ items, render, keyOf, min = size.cardMin, empty = 'Nothing here yet.' }: {
+  items: T[] | undefined; render: (item: T) => React.ReactNode; keyOf: (item: T, i: number) => string | number;
+  min?: number; empty?: string;
+}) {
+  const [width, setWidth] = React.useState(0);
+  if (!items) return <ActivityIndicator style={styles.loader} color={colors.primary} />;
+  if (!items.length) return <Card><Txt muted>{empty}</Txt></Card>;
+  const gap = rem(space.sm);
+  const perRow = Math.max(1, Math.floor((width + gap) / (rem(min) + gap)));
+  return (
+    <View onLayout={(e) => setWidth(Math.floor(e.nativeEvent.layout.width))}>
+      <View style={styles.cardGrid}>
+        {items.map((it, i) => (
+          <View key={keyOf(it, i)} style={[styles.cardCell, { width: `${100 / perRow}%` }]}>{render(it)}</View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** A small figure tile inside a card: label above, value with its unit. `strong` tints it (the headline figure). */
+export function Metric({ label, value, unit, tone, strong }: {
+  label: string; value: React.ReactNode; unit?: string; tone?: Tone; strong?: boolean;
+}) {
+  return (
+    <View style={[styles.metric, strong && styles.metricStrong]}>
+      <Txt muted size={font.xs}>{label}</Txt>
+      <Txt bold color={tone ? tones[tone][1] : undefined}>{value}{unit && value !== '-' ? <Txt muted size={font.xs}> {unit}</Txt> : null}</Txt>
+    </View>
+  );
+}
+
+/** A thin bar showing a share (0 to 100). */
+export function Meter({ pct }: { pct: number | null | undefined }) {
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  return <View style={styles.meter}><View style={[styles.meterFill, { width: `${p}%` }]} /></View>;
+}
+
 export function KV({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <View style={styles.kv}>

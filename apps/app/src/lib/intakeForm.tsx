@@ -1,13 +1,19 @@
 // Shared by the new-entry and detail screens of Raw material intake. Nothing is required.
 import React, { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Image, Linking, Platform, Pressable, View } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
+import { View } from 'react-native';
 import { GRADES, QUALITY_STATUSES, intakeDiff, intakeNet, intakeTotal } from '@oilstore/shared';
-import { api, apiBase } from './api';
+import { api } from './api';
 import { FormFields, useMasters, type FieldDef } from './form';
+import { Photos } from './photos';
 import { colors, styles } from './theme';
-import { Banner, Btn, Field, Stat, Txt, dateStr, errText, fmt, money, statusTone } from './ui';
+import { Stat, Txt, dateStr, fmt, money, statusTone } from './ui';
+
+/** Invoice or moisture photos of an intake entry (a photo with no kind is an invoice). */
+const IntakePhotos = (p: { intakeId?: string | number | null; kind: 'invoice' | 'moisture'; label: string; files: any[]; onChange: (f: any[]) => void }) => (
+  <Photos base="/intake/files" owner="intake_id" ownerId={p.intakeId} kind={p.kind} fallback="invoice"
+    label={p.label} files={p.files} onChange={p.onChange} />
+);
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 
@@ -33,7 +39,7 @@ const FROM_MATERIAL = ['grade', 'rate_per_kg'];
 export const weightFields: FieldDef[] = [
   { key: 'qty_kg', label: 'Supplier weight (kg)', type: 'number', hint: 'What the supplier says was sent' },
   { key: 'net_kg', label: 'Measured weight (kg)', type: 'number', hint: 'What was weighed here. This is what goes to stock.' },
-  { key: 'moisture_pct', label: 'Moisture %', type: 'number', hint: 'Sample reading. A batch using this lot picks it up.' },
+  { key: 'moisture_pct', label: 'Moisture %', type: 'number', hint: 'Sample reading at intake. Batches record their own moisture at production.' },
 ];
 
 const isSet = (v: any) => v != null && String(v).trim() !== '';
@@ -58,86 +64,6 @@ export const intakeValues = (rec: any = {}) =>
   Object.fromEntries(intakeFields.map((f) => [f.key, rec[f.key] ?? ''])) as Record<string, any>;
 
 const signed = (n: number | null) => (n == null ? '-' : (n > 0 ? '+' : '') + fmt(n, 3));
-
-/**
- * Photos of one kind: the purchase invoice, or the moisture meter reading. A photo is saved the moment
- * it is added, before the entry itself. Remove hides a photo from the app; the server keeps it (archived).
- * `intakeId` is empty on a new entry: the photos are tied to the entry when it is saved.
- * `files` is every photo of the entry; only those of `kind` are shown here (no kind = invoice).
- */
-export function IntakePhotos({ intakeId, kind, label, files, onChange }: {
-  intakeId?: string | number | null; kind: 'invoice' | 'moisture'; label: string; files: any[]; onChange: (files: any[]) => void;
-}) {
-  const mine = files.filter((f) => (f.kind ?? 'invoice') === kind);
-  const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
-
-  const add = async (camera: boolean) => {
-    setError('');
-    try {
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-        setError('The camera cannot be used until you allow it for this app.');
-        return;
-      }
-      const opts: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, base64: true };
-      const res = camera
-        ? await ImagePicker.launchCameraAsync(opts)
-        : await ImagePicker.launchImageLibraryAsync({ ...opts, allowsMultipleSelection: true });
-      if (res.canceled) return;
-      setBusy(camera ? 'camera' : 'library');
-      let list = files;
-      for (const a of res.assets) {
-        const saved = await api('/intake/files', {
-          body: { intake_id: intakeId ?? null, kind, file_name: a.fileName ?? null, mime: a.mimeType ?? 'image/jpeg', data: a.base64 ?? a.uri },
-        });
-        list = [...list, saved];
-        onChange(list);
-      }
-    } catch (e) {
-      setError(errText(e));
-    } finally {
-      setBusy('');
-    }
-  };
-
-  const remove = async (id: number) => {
-    setError('');
-    try {
-      await api(`/intake/files/${id}`, { method: 'DELETE' });
-      onChange(files.filter((f) => f.id !== id));
-    } catch (e) {
-      setError(errText(e));
-    }
-  };
-
-  return (
-    <Field wide label={label}>
-      {error ? <Banner tone="bad">{error}</Banner> : null}
-      {mine.length ? (
-        <View style={styles.photoRow}>
-          {mine.map((f) => {
-            const url = `${apiBase()}/intake/files/${f.id}`;
-            return (
-              <View key={f.id} style={styles.photoBox}>
-                <Pressable onPress={() => Linking.openURL(url)}>
-                  <Image source={{ uri: url }} style={styles.photo} />
-                </Pressable>
-                <Btn small kind="ghost" label="Remove" onPress={() => remove(f.id)} />
-              </View>
-            );
-          })}
-        </View>
-      ) : null}
-      <View style={styles.screenActions}>
-        <Btn small kind="ghost" label="+ Add photos" loading={busy === 'library'} disabled={!!busy} onPress={() => add(false)} />
-        {/* in a browser the file chooser itself offers the camera */}
-        {Platform.OS !== 'web' ? (
-          <Btn small kind="ghost" label="Take photo" loading={busy === 'camera'} disabled={!!busy} onPress={() => add(true)} />
-        ) : null}
-      </View>
-    </Field>
-  );
-}
 
 /** The three sections of the form, with the weights and the total value shown live while typing. */
 export function IntakeForm({ values, onChange, intakeId, files, onFiles }: {
