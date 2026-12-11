@@ -17,6 +17,7 @@ export const NAV: NavItem[] = [
   { href: '/reports', label: 'Reports' },
   { href: '/stock', label: 'Stock', tab: true },
   { href: '/dashboard', label: 'Dashboard' },
+  { href: '/approvals', label: 'Approvals' }, // changes to finalised sales, waiting for an admin (2026-12-10)
   { href: '/masters', label: 'Master Data' },
 ];
 // Dashboard, Sales, Daily closing and Audit log were "Coming soon" placeholders, taken out on 2026-11-18 until they are built.

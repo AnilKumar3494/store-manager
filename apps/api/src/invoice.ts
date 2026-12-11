@@ -1,6 +1,7 @@
 // The printable invoice of a sale: one plain HTML page sized for A4. The browser's print window saves it as a PDF;
 // the phone app turns the same page into a PDF file to share or print.
 // Nothing here is required: a sale with nothing filled in still prints, with dashes.
+import { balanceDue } from '@oilstore/shared';
 
 const esc = (v: any) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]!));
 
@@ -86,6 +87,12 @@ export function invoiceHtml({ sale, lines, customer, business, autoPrint }: {
     ...(Number(sale.round_off) ? [['Round off', `${Number(sale.round_off) < 0 ? '- ' : '+ '}${rupees(Math.abs(Number(sale.round_off)))}`]] : []),
   ].map(([k, v]) => `<tr><td>${k}</td><td class="r">${v}</td></tr>`).join('');
 
+  // a part-paid sale: what was paid and what is still due, under the total
+  const due = balanceDue(sale);
+  const paidRows = sale.payment_status === 'Partial' && sale.amount_paid != null
+    ? `<tr><td>Paid</td><td class="r">${rupees(sale.amount_paid)}</td></tr><tr><td><b>Balance due</b></td><td class="r"><b>${rupees(due)}</b></td></tr>`
+    : '';
+
   const meta = [
     ['Invoice no.', sale.invoice_no], ['Date', day(sale.sale_date ?? sale.day)],
     ['Dispatch date', sale.dispatch_date ? day(sale.dispatch_date) : null], ['Channel', sale.channel], ['Payment', sale.payment_status], ['Paid by', sale.payment_mode],
@@ -147,7 +154,7 @@ export function invoiceHtml({ sale, lines, customer, business, autoPrint }: {
   <table class="items"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
   <div class="sum">
     <div class="words">${sale.total_value != null ? `<span class="muted">Amount in words</span><br><b>${esc(amountInWords(sale.total_value))}</b>` : ''}</div>
-    <table class="totals">${totals}<tr class="grand"><td>Total</td><td class="r">${rupees(sale.total_value)}</td></tr></table>
+    <table class="totals">${totals}<tr class="grand"><td>Total</td><td class="r">${rupees(sale.total_value)}</td></tr>${paidRows}</table>
   </div>
   ${anyExtra ? `<div class="notes muted">The discount includes ${rupees(sale.extra_discount)} off the bill, shared across the items before GST.</div>` : ''}
   ${sale.delivery_details ? `<div class="notes"><span class="muted">Delivery details</span><br>${esc(sale.delivery_details)}</div>` : ''}

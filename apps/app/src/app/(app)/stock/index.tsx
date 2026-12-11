@@ -111,7 +111,7 @@ export default function Stock() {
       </Txt>) },
     // the type only says something where both kinds are listed together
     ...(filter === 'all' || filter === 'low' ? [{ key: 'group', label: 'Type', render: (r: any) => (
-      <Txt muted>{r.group === 'raw' ? 'Raw material' : 'Finished goods'}</Txt>) }] : []),
+      <Txt muted>{r.group === 'raw' ? 'Raw Material' : 'Finished Goods'}</Txt>) }] : []),
     { key: 'balance', label: 'Closing stock', align: 'right', render: (r) => (
       <Txt bold color={r.balance < 0 ? colors.danger : undefined}>{qty(r.balance, r.unit)}</Txt>) },
     { key: 'min_stock', label: 'Minimum level', align: 'right', render: (r) => <Txt muted>{r.min_stock == null ? '-' : qty(r.min_stock, r.unit)}</Txt> },

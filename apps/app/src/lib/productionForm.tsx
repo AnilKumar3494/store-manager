@@ -7,7 +7,7 @@ import { api } from './api';
 import { FormFields, useMasters, type Choice, type FieldDef } from './form';
 import { Photos } from './photos';
 import { colors, styles } from './theme';
-import { Stat, Txt, fmt, toYmd, today, withLink } from './ui';
+import { Stat, Txt, fmt, stockLevel, toYmd, today, withLink } from './ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 
@@ -115,19 +115,20 @@ export function ProductionForm({ values, onChange, saved, files, onFiles }: {
   const lotsOf = (materialId: any): any[] => raw.find((i) => i.item_key === rawKey(materialId))?.lots ?? [];
   const owner = (lotId: any) => raw.find((i) => (i.lots ?? []).some((l: any) => same(l.lot_id, lotId)));
   const left = (l: any, unit?: string) => `${fmt(l.balance, 3)} ${unit ?? 'kg'} left`;
+  const leftTone = (l: any) => (Number(l.balance) > 0 ? 'ok' as const : 'bad' as const);
 
   // With a material: its lots. Without one: every lot, under its full name.
   const lotChoices: Choice[] = set(values.material_id)
-    ? lotsOf(values.material_id).map((l) => ({ value: l.lot_id, label: l.short_name, detail: left(l, item?.unit) }))
-    : raw.flatMap((i) => (i.lots ?? []).map((l: any) => ({ value: l.lot_id, label: l.lot_name ?? l.short_name, detail: left(l, i.unit) })));
+    ? lotsOf(values.material_id).map((l) => ({ value: l.lot_id, label: l.short_name, detail: left(l, item?.unit), detailTone: leftTone(l) }))
+    : raw.flatMap((i) => (i.lots ?? []).map((l: any) => ({ value: l.lot_id, label: l.lot_name ?? l.short_name, detail: left(l, i.unit), detailTone: leftTone(l) })));
   // The batch's own lot stays in the list when it is used up, or belongs to another material
   if (stock && set(values.lot_id) && !lotChoices.some((c) => same(c.value, values.lot_id))) {
     const o = owner(values.lot_id);
     const l = o?.lots.find((x: any) => same(x.lot_id, values.lot_id));
     const name = same(saved?.lot_id, values.lot_id) ? saved.lot_name ?? saved.lot_no : null;
     lotChoices.push(l
-      ? { value: l.lot_id, label: l.lot_name ?? l.short_name, detail: left(l, o.unit) }
-      : { value: values.lot_id, label: name ?? `Lot #${values.lot_id}`, detail: 'None left' });
+      ? { value: l.lot_id, label: l.lot_name ?? l.short_name, detail: left(l, o.unit), detailTone: leftTone(l) }
+      : { value: values.lot_id, label: name ?? `Lot #${values.lot_id}`, detail: 'None left', detailTone: 'bad' });
   }
   const picked = owner(values.lot_id)?.lots.find((l: any) => same(l.lot_id, values.lot_id));
 
@@ -156,12 +157,8 @@ export function ProductionForm({ values, onChange, saved, files, onFiles }: {
       .filter((r: any) => String(r.item_key).startsWith('raw:') && same(r.lot_id, values.lot_id))
       .reduce((s: number, r: any) => s + Number(r.qty_delta), 0);
     const before = Math.round(((picked?.balance ?? 0) + taken) * 1000) / 1000; // a lot not listed has none left
-    const input = Number(cleanNumber(values.input_qty_kg));
-    if (!set(values.input_qty_kg) || !Number.isFinite(input)) return { hint: `This lot has ${fmt(before, 3)} ${unit} left` };
-    const after = Math.round((before - input) * 1000) / 1000;
-    return after < 0
-      ? { hint: `This lot has ${fmt(before, 3)} ${unit} left: ${fmt(-after, 3)} ${unit} more than it holds`, warn: true }
-      : { hint: `This lot has ${fmt(before, 3)} ${unit} left · ${fmt(after, 3)} ${unit} after this batch` };
+    const input = set(values.input_qty_kg) ? Number(cleanNumber(values.input_qty_kg)) : 0;
+    return { stock: stockLevel(before, input, unit, 'left in this lot', 'after this batch') };
   })();
   // a product added from this form with "+ Add new…" is set up to fit: its type, and the batch's material
   const newProduct = (type: string) => ({ product_type: type, ...(set(values.material_id) ? { material_id: values.material_id } : {}) });

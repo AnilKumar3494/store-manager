@@ -3,11 +3,11 @@
 import React, { useContext, useState } from 'react';
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { PACK_SIZES, PAYMENT_MODES, PAYMENT_STATUSES, SALES_CHANNELS, chargeFor, cleanNumber, fgKey, saleCompute, saleLine } from '@oilstore/shared';
+import { DEFAULT_GST_PCT, PACK_SIZES, PAYMENT_MODES, PAYMENT_STATUSES, SALES_CHANNELS, balanceDue, chargeFor, cleanNumber, fgKey, saleCompute, saleLine } from '@oilstore/shared';
 import { api } from './api';
 import { BadFieldContext, ChipField, FormFields, useMasters, type FieldDef } from './form';
 import { colors, styles } from './theme';
-import { Btn, Input, Stat, Txt, fmt, money, statusTone, withLink } from './ui';
+import { Btn, Collapsible, Input, Stat, Txt, fmt, money, statusTone, stockLevel, withLink } from './ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 
@@ -18,13 +18,17 @@ export const saleFields: FieldDef[] = [
   { key: 'channel', label: 'Sales channel', type: 'chips', choices: choice(SALES_CHANNELS) },
 ];
 
-export const dispatchFields: FieldDef[] = [
+export const paymentFields: FieldDef[] = [
   { key: 'payment_status', label: 'Payment status', type: 'chips', choices: PAYMENT_STATUSES.map((x) => ({ value: x, label: x, tone: statusTone(x) })) },
   { key: 'payment_mode', label: 'Payment type', type: 'chips', choices: choice(PAYMENT_MODES) },
+];
+
+export const dispatchFields: FieldDef[] = [
   { key: 'dispatch_date', label: 'Dispatch date', type: 'date', hint: 'The day the goods leave. Empty = the sale date.' },
   { key: 'delivery_details', label: 'Delivery details', type: 'multiline', placeholder: 'Transport, vehicle number, reference' },
-  { key: 'remarks', label: 'Remarks', type: 'multiline' },
 ];
+// always in view, under the folded dispatch section
+const remarksFields: FieldDef[] = [{ key: 'remarks', label: 'Remarks', type: 'multiline' }];
 
 // one line: the product and its pack, quantity and rate, then the discount and GST
 const productFields: FieldDef[] = [
@@ -40,11 +44,19 @@ const discountFields: FieldDef[] = [{ key: 'discount_pick', label: 'Discount', t
 const amountFields: FieldDef[] = [
   { key: 'discount_pct', label: 'Discount %', type: 'number', hint: 'Of quantity x rate' },
   { key: 'discount', label: 'Or discount (₹)', type: 'number', hint: 'Off this line, in rupees' },
+];
+// gst_pick is the form's own, like discount_pick: which GST chip is lit (the one matching GST %)
+const gstFields: FieldDef[] = [
+  { key: 'gst_pick', label: 'GST', type: 'chips' },
   { key: 'gst_pct', label: 'GST %', type: 'number' },
 ];
+// shown beside Payment status while it is Partial
+const paidField: FieldDef = { key: 'amount_paid', label: 'Amount paid (₹)', type: 'number' };
+// the line fields inside its folded Discount and GST section (opened when a refused save names one)
+const LINE_EXTRAS = ['discount_pct', 'discount', 'discount_id', 'gst_pct'];
 export const LINE_KEYS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount_pct', 'discount', 'discount_id', 'gst_pct'];
 // extra_discount / round_off come from the Total to Charge box, not typed as fields
-const HEADER_KEYS = [...saleFields, ...dispatchFields].map((f) => f.key).concat(['extra_discount', 'round_off']);
+const HEADER_KEYS = [...saleFields, ...paymentFields, ...dispatchFields, ...remarksFields, paidField].map((f) => f.key).concat(['extra_discount', 'round_off']);
 
 /** A line in the form. `k` keeps it apart from the others; `auto` = what the form filled in by itself, with where from. */
 export interface SaleLine { k: string; auto?: Record<string, { value: any; from: React.ReactNode }>; [field: string]: any }
@@ -88,6 +100,9 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
   const autoChannel = React.useRef<string>(''); // the channel the form filled in from the customer's last sale
   const autoMode = React.useRef<string>(''); // the payment type filled in the same way
   const { data: discounts } = useMasters('discount');
+  const { data: gstRates } = useMasters('gst');
+  // the GST rate filled in when nothing else gives one: the rate marked default in Master data, else 5% (edible oils)
+  const gstDefault = gstRates?.find((g) => g.data?.default === 'yes' && typeof cleanNumber(g.data?.pct) === 'number');
   const product = (id: any) => products?.find((p) => same(p.id, id));
   const unitOf = (id: any) => product(id)?.data?.unit || '';
 
@@ -105,6 +120,11 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
     const gst = cleanNumber(d.gst_pct);
     if (typeof gst === 'number') out.gst_pct = { value: String(gst), from: withLink('GST % of this product', 'Change it in Master data > Products', '/masters?kind=product') };
     else if ((mine ?? any)?.gst_pct != null) out.gst_pct = { value: String((mine ?? any).gst_pct), from: 'As on the last sale' };
+    else {
+      out.gst_pct = gstDefault
+        ? { value: String(cleanNumber(gstDefault.data.pct)), from: withLink(`Default GST rate (${gstDefault.name ?? 'Master data'})`, 'Change it in Master data > Sales', '/masters?kind=gst') }
+        : { value: String(DEFAULT_GST_PCT), from: withLink('Default GST rate for edible oils', 'Change it in Master data > Sales', '/masters?kind=gst') };
+    }
     const pack = mine?.packaging_size ?? any?.packaging_size;
     if (pack) out.packaging_size = { value: pack, from: 'As on the last sale' };
     return out;
@@ -133,6 +153,7 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
       const amount = d && typeof pct !== 'number' ? cleanNumber(d.data?.amount) : null;
       l = { ...l, discount_id: d ? d.id : '', discount_pct: typeof pct === 'number' ? String(pct) : '', discount: typeof amount === 'number' ? String(amount) : '' };
     }
+    if (key === 'gst_pick') { delete l.gst_pick; l = { ...l, gst_pct: v === '' ? '' : String(v) }; }
     if (key === 'discount_pct') l = { ...l, discount: '', discount_id: '' };
     if (key === 'discount') l = { ...l, discount_pct: '', discount_id: '' };
     if (key === 'product_id') l = fill(l, values.customer_id);
@@ -141,6 +162,7 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
 
   const changeHeader = (key: string, v: any) => {
     onChange(key, v);
+    if (key === 'payment_status' && v !== 'Partial' && set(values.amount_paid)) onChange('amount_paid', ''); // only a part payment keeps it
     if (key !== 'customer_id') return;
     // the channel of this customer's last sale, while the channel is empty or was filled in by the form
     const last = recent?.channels?.find((c: any) => same(c.customer_id, v))?.channel;
@@ -151,7 +173,7 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
     onLines(lines.map((l) => fill(l, v)));
   };
 
-  /** Stock of a product before this sale (its own earlier postings added back) and after every line of it here. */
+  /** Stock of a product before this sale (its own earlier postings added back) and after every line of it here, as a pill. */
   const stockHint = (l: SaleLine): Partial<FieldDef> | null => {
     if (!stock || !set(l.product_id)) return null;
     const unit = unitOf(l.product_id);
@@ -160,11 +182,8 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
     const before = Math.round(((stock.find((i) => i.item_key === key)?.balance ?? 0) + own) * 1000) / 1000;
     const here = lines.filter((x) => same(x.product_id, l.product_id))
       .reduce((s, x) => s + (Number(cleanNumber(x.qty)) || 0), 0);
-    const after = Math.round((before - here) * 1000) / 1000;
-    if (!here) return { hint: `${fmt(before, 3)} ${unit} in stock` };
-    return after < 0
-      ? { hint: `${fmt(before, 3)} ${unit} in stock: ${fmt(-after, 3)} ${unit} more than there is`, warn: true }
-      : { hint: `${fmt(before, 3)} ${unit} in stock · ${fmt(after, 3)} ${unit} after this sale` };
+    const others = lines.filter((x) => x !== l && same(x.product_id, l.product_id)).length;
+    return { stock: stockLevel(before, here, unit, 'in stock', others ? 'after these lines' : 'after this sale'), hint: 'Taken out of finished goods stock' };
   };
 
   const lineFields = (l: SaleLine, list: FieldDef[]) => list.map((f): FieldDef => {
@@ -172,6 +191,7 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
     if (f.key === 'qty') return { ...f, label: `Quantity${unitOf(l.product_id) ? ` (${unitOf(l.product_id)})` : ''}`, ...(stockHint(l) ?? { hint: 'Taken out of finished goods stock' }) };
     if (f.key === 'rate') return { ...f, label: `Rate (₹${unitOf(l.product_id) ? ` per ${unitOf(l.product_id)}` : ''})`, hint: from ?? undefined };
     if (f.key === 'gst_pct' || f.key === 'packaging_size') return from ? { ...f, hint: from } : f;
+    if (f.key === 'gst_pick') return { ...f, choices: gstChoices, hint: withLink('Tap one, or type the % beside it.', 'Add rates in Master data > Sales', '/masters?kind=gst') };
     if (f.key === 'discount_pick') return { ...f, choices: discountChoices, hint: withLink('Tap one, or type a % or ₹ below.', 'Add your own in Master data > Discounts', '/masters?kind=discount') };
     if (f.key === 'discount' && set(l.discount_pct)) {
       const m = saleLine(l);
@@ -189,6 +209,33 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
       return { value: `m:${d.id}`, label: [d.name ?? `#${d.id}`, what].filter(Boolean).join(' · ') };
     }),
   ];
+  // GST chips: 5% (edible oils) unless a rate in Master data has it, then each active GST rate in Master data
+  const gstChoices = [
+    ...((gstRates ?? []).some((g) => cleanNumber(g.data?.pct) === DEFAULT_GST_PCT) ? [] : [{ value: String(DEFAULT_GST_PCT), label: `${DEFAULT_GST_PCT}%` }]),
+    ...(gstRates ?? []).filter((g) => typeof cleanNumber(g.data?.pct) === 'number').map((g) => {
+      const pct = `${fmt(cleanNumber(g.data.pct))}%`;
+      return { value: String(cleanNumber(g.data.pct)), label: !g.name ? pct : String(g.name).includes(pct) ? g.name : `${g.name} · ${pct}` };
+    }),
+  ].filter((c, i, a) => a.findIndex((x) => x.value === c.value) === i);
+  /** The GST chip lit for a line: the one whose % is the line's GST %. */
+  const gstPickOf = (l: SaleLine) => (set(l.gst_pct) ? gstChoices.find((c) => Number(c.value) === Number(cleanNumber(l.gst_pct)))?.value ?? '' : '');
+
+  /** "Groundnut oil · 10 L · ₹2,625", a folded item; with "Short by 5 L" when stock does not cover it. */
+  const lineSummary = (l: SaleLine, m: any) => {
+    if (!set(l.product_id) && !set(l.qty)) return 'Empty';
+    const unit = unitOf(l.product_id);
+    const level = stockHint(l)?.stock;
+    return [product(l.product_id)?.name, set(l.qty) ? `${fmt(cleanNumber(l.qty), 3)}${unit ? ` ${unit}` : ''}` : '',
+      m?.amount != null ? money(m.amount) : '', level && level.tone !== 'ok' ? level.label : ''].filter(Boolean).join(' · ');
+  };
+
+  /** "Festival · 7% off · GST 5%", what the folded discount and GST section of a line holds. */
+  const extrasSummary = (l: SaleLine) => {
+    const d = set(l.discount_id) ? discounts?.find((x) => same(x.id, l.discount_id))?.name : null;
+    const off = set(l.discount_pct) ? `${fmt(cleanNumber(l.discount_pct))}% off` : set(l.discount) ? `${money(cleanNumber(l.discount))} off` : 'No discount';
+    return [d, off, set(l.gst_pct) ? `GST ${fmt(cleanNumber(l.gst_pct))}%` : 'No GST'].filter(Boolean).join(' · ');
+  };
+
   /** Which quick chip is lit for a line: its Master data discount, else 5% / 10%, else none. */
   const pickOf = (l: SaleLine) => (set(l.discount_id) ? `m:${l.discount_id}`
     : Number(cleanNumber(l.discount_pct)) === 5 && set(l.discount_pct) ? 'p5' : Number(cleanNumber(l.discount_pct)) === 10 ? 'p10' : '');
@@ -196,6 +243,15 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
   const all = saleCompute(lines, values); // with the sale's extra discount and round-off
   const t = all.totals;
   const headerBad = bad?.line == null ? bad : {};
+  const dispatchSummary = [set(values.dispatch_date) ? `Leaves ${day(values.dispatch_date)}` : '',
+    set(values.delivery_details) ? String(values.delivery_details).trim().split('\n')[0] : ''].filter(Boolean).join(' · ') || 'Not added';
+
+  // Amount paid sits beside Payment status while it is Partial, with what is still due under it
+  const due = balanceDue({ ...values, total_value: t.total_value });
+  const payFields = values.payment_status === 'Partial'
+    ? [paymentFields[0], { ...paidField, hint: due == null ? 'Balance due is worked out once the items have a rate' : due < 0 ? `${money(-due)} more than the total` : `Balance due ${money(due)}`, warn: !!due && due > 0 },
+       ...paymentFields.slice(1)]
+    : paymentFields;
 
   return (
     <>
@@ -209,15 +265,19 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
         const m = all.lines[i];
         return (
           <View key={l.k} style={styles.saleLine}>
-            <View style={styles.saleLineHead}>
-              <Txt bold>Item {i + 1}</Txt>
-              <Btn small kind="ghost" label="Remove" onPress={() => onLines(lines.length > 1 ? lines.filter((_, j) => j !== i) : [newLine()])} />
-            </View>
+            {/* folds to one line ("Groundnut oil · 10 L · ₹2,625"); a new, empty item starts open */}
+            <Collapsible title={`Item ${i + 1}`} summary={lineSummary(l, m)} initiallyOpen={!set(l.product_id)} forceOpen={bad?.line === i}
+              right={<Btn small kind="ghost" label="Remove" onPress={() => onLines(lines.length > 1 ? lines.filter((_, j) => j !== i) : [newLine()])} />}>
             <BadFieldContext.Provider value={bad?.line === i ? bad : {}}>
               <FormFields fields={lineFields(l, productFields)} values={l} onChange={(k, v) => changeLine(i, k, v)} pairs />
               <FormFields fields={lineFields(l, numberFields)} values={l} onChange={(k, v) => changeLine(i, k, v)} pairs />
-              <FormFields fields={lineFields(l, discountFields)} values={{ discount_pick: pickOf(l) }} onChange={(k, v) => changeLine(i, k, v)} />
-              <FormFields fields={lineFields(l, amountFields)} values={l} onChange={(k, v) => changeLine(i, k, v)} />
+              {/* folded by default: closed, its title row says what is set */}
+              <Collapsible title="Adjust Discounts and GST" summary={extrasSummary(l)}
+                forceOpen={bad?.line === i && LINE_EXTRAS.includes(bad?.field ?? '')}>
+                <FormFields fields={lineFields(l, discountFields)} values={{ discount_pick: pickOf(l) }} onChange={(k, v) => changeLine(i, k, v)} />
+                <FormFields fields={lineFields(l, amountFields)} values={l} onChange={(k, v) => changeLine(i, k, v)} pairs />
+                <FormFields fields={lineFields(l, gstFields)} values={{ ...l, gst_pick: gstPickOf(l) }} onChange={(k, v) => changeLine(i, k, v)} pairs />
+              </Collapsible>
             </BadFieldContext.Provider>
             <Txt bold>
               Amount {money(m.amount)}
@@ -225,6 +285,7 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
                 <Txt muted>  ({money(m.gross)}{m.gross !== m.taxable ? ` - ${money(m.gross! - m.taxable!)} discount` : ''}{m.gst_amount ? ` + ${money(m.gst_amount)} GST` : ''})</Txt>
               ) : null}
             </Txt>
+            </Collapsible>
           </View>
         );
       })}
@@ -242,8 +303,13 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
       <ChargeBox lines={lines} values={values} onChange={onChange} />
 
       <BadFieldContext.Provider value={headerBad}>
-        <Txt bold color={colors.primary} style={styles.sectionTitle}>Dispatch and Payment</Txt>
-        <FormFields fields={dispatchFields} values={values} onChange={changeHeader} pairs />
+        <Txt bold color={colors.primary} style={styles.sectionTitle}>Payment</Txt>
+        <FormFields fields={payFields} values={values} onChange={changeHeader} />
+        <Collapsible title="Add Dispatch Information" style={styles.sectionTitle} summary={dispatchSummary}
+          forceOpen={['dispatch_date', 'delivery_details'].includes(headerBad?.field ?? '')}>
+          <FormFields fields={dispatchFields} values={values} onChange={changeHeader} />
+        </Collapsible>
+        <FormFields fields={remarksFields} values={values} onChange={changeHeader} />
       </BadFieldContext.Provider>
     </>
   );
@@ -274,9 +340,12 @@ function ChargeBox({ lines, values, onChange }: {
     onChange('round_off', r.round_off ?? '');
   };
   const extra = Number(cleanNumber(values.extra_discount)) || 0, round = Number(cleanNumber(values.round_off)) || 0;
+  const bad = useContext(BadFieldContext);
+  const applied = [extra ? `Extra discount ${money(extra)}` : '', round ? `Round off ${money(round)}` : ''].filter(Boolean).join(' · ');
   return (
-    <>
-      <Txt bold color={colors.primary} style={styles.sectionTitle}>Total to Charge</Txt>
+    // folded by default: closed, the title row says what was applied
+    <Collapsible title="Total Adjustments" style={styles.sectionTitle} summary={applied || 'Not used'}
+      forceOpen={bad?.field === 'extra_discount' || bad?.field === 'round_off'}>
       <View style={styles.formGrid}>
         <Input label="Total to charge (₹)" value={target} onChangeText={setTarget} keyboardType="decimal-pad"
           placeholder={plain != null ? String(plain) : ''} onSubmitEditing={() => apply(target)}
@@ -299,6 +368,75 @@ function ChargeBox({ lines, values, onChange }: {
             .filter(Boolean).join(' · ')}
         </Txt>
       ) : null}
-    </>
+    </Collapsible>
+  );
+}
+
+// ---- changes sent for review ----
+
+const HEAD_LABELS: Record<string, string> = {
+  ...Object.fromEntries([...saleFields, ...paymentFields, ...dispatchFields, ...remarksFields, paidField].map((f) => [f.key, f.label])),
+  extra_discount: 'Extra discount (₹)', round_off: 'Round off (₹)',
+};
+const DATE_KEYS = ['sale_date', 'dispatch_date'];
+const MONEY_KEYS = ['amount_paid', 'extra_discount', 'round_off'];
+const blank = (v: any) => v == null || v === '';
+/** Two stored values the same? Numbers by value, dates by day, empty = empty. */
+const alike = (a: any, b: any) => {
+  if (blank(a) || blank(b)) return blank(a) && blank(b);
+  const ymd = /^\d{4}-\d{2}-\d{2}/;
+  if (ymd.test(String(a)) && ymd.test(String(b))) return String(a).slice(0, 10) === String(b).slice(0, 10);
+  const na = Number(a), nb = Number(b);
+  if (!Number.isNaN(na) && !Number.isNaN(nb)) return na === nb;
+  return String(a) === String(b);
+};
+
+/**
+ * What a change sent for review would do to a sale, in lines of words: "Payment status: Partial → Paid",
+ * "Item 1: AKK Cashew Powder 16 kg x ₹80 → AKK Cashew Powder 20 kg x ₹80", "Total: ₹1,450 → ₹1,800".
+ * `snapshot` = the sale (with lines) when the change was asked for, `changes` = what would be saved.
+ */
+export function ChangeSummary({ snapshot, changes }: { snapshot: any; changes: any }) {
+  const { data: customers } = useMasters('customer', true);
+  const { data: products } = useMasters('product', true);
+  const nameOf = (list: any[] | undefined, id: any) => (blank(id) ? '' : list?.find((m) => same(m.id, id))?.name ?? `#${id}`);
+  const shown = (k: string, v: any) => {
+    if (blank(v)) return 'empty';
+    if (k === 'customer_id') return nameOf(customers, v);
+    if (DATE_KEYS.includes(k)) return day(v);
+    if (MONEY_KEYS.includes(k)) return money(v);
+    return String(v);
+  };
+  const out: string[] = [];
+  for (const k of Object.keys(changes ?? {})) {
+    if (k === 'lines' || k === 'override' || !(k in HEAD_LABELS)) continue;
+    if (!alike(snapshot?.[k], changes[k])) out.push(`${HEAD_LABELS[k]}: ${shown(k, snapshot?.[k])} → ${shown(k, changes[k])}`);
+  }
+  const lineText = (l: any) => {
+    const unit = products?.find((p) => same(p.id, l.product_id))?.data?.unit ?? '';
+    const disc = !blank(l.discount_pct) ? `${fmt(l.discount_pct)}% off` : !blank(l.discount) ? `${money(l.discount)} off` : '';
+    return [nameOf(products, l.product_id) || 'No product', l.packaging_size,
+      `${blank(l.qty) ? '-' : fmt(l.qty, 3)}${unit ? ` ${unit}` : ''} x ${blank(l.rate) ? '-' : money(l.rate)}`,
+      disc, blank(l.gst_pct) ? '' : `GST ${fmt(l.gst_pct)}%`].filter(Boolean).join(' · ');
+  };
+  const LINE = ['product_id', 'packaging_size', 'qty', 'rate', 'discount_pct', 'gst_pct'];
+  if (Array.isArray(changes?.lines)) {
+    const was: any[] = snapshot?.lines ?? [];
+    const now: any[] = changes.lines;
+    for (let i = 0; i < Math.max(was.length, now.length); i++) {
+      const a = was[i], b = now[i];
+      // a % discount is stored with its ₹ too: compare the ₹ only when no % is set
+      const same1 = a && b && LINE.every((k) => alike(a[k], b[k])) && (!blank(a.discount_pct) || alike(a.discount, b.discount));
+      if (same1) continue;
+      out.push(!a ? `Item ${i + 1} added: ${lineText(b)}` : !b ? `Item ${i + 1} removed: ${lineText(a)}` : `Item ${i + 1}: ${lineText(a)} → ${lineText(b)}`);
+    }
+  }
+  const total = saleCompute(changes?.lines ?? snapshot?.lines ?? [], { ...snapshot, ...changes }).totals.total_value;
+  if (!alike(snapshot?.total_value, total)) out.push(`Total: ${money(snapshot?.total_value)} → ${money(total)}`);
+  if (changes?.override) out.push('Stock may go below zero (Save anyway was chosen)');
+  return (
+    <View style={styles.changeList}>
+      {out.length ? out.map((t, i) => <Txt key={i}>• {t}</Txt>) : <Txt muted>No differences from the sale as it was.</Txt>}
+    </View>
   );
 }

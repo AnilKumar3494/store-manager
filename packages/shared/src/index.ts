@@ -4,19 +4,32 @@ export const fgKey = (id: string | number) => `fg:${id}`;
 
 /** The master data lists. `kind` is what is stored; labels are what the app shows. */
 export const MASTER_KINDS = [
+  // order = the order of the chips in Master data; a group's chip stands where its first list is.
+  // Top row (the user, 2026-12-10): Raw materials · Products · Units & Staff · Sales
   { kind: 'material', label: 'Raw materials', single: 'Raw material' },
-  { kind: 'supplier', label: 'Suppliers', single: 'Supplier' },
-  { kind: 'ganuga', label: 'Ganugas', single: 'Ganuga' },
-  { kind: 'employee', label: 'Employees', single: 'Employee' },
-  { kind: 'bull', label: 'Bulls', single: 'Bull' },
-  { kind: 'customer', label: 'Customers', single: 'Customer' },
   { kind: 'product', label: 'Products', single: 'Product' },
-  { kind: 'location', label: 'Locations / tanks', single: 'Location' },
+  // group 'units': the mill's ganugas, bulls, people and storage places
+  { kind: 'ganuga', label: 'Ganugas', single: 'Ganuga', group: 'units' },
+  { kind: 'bull', label: 'Bulls', single: 'Bull', group: 'units' },
+  { kind: 'employee', label: 'Employees', single: 'Employee', group: 'units' },
+  { kind: 'location', label: 'Locations / tanks', single: 'Location', group: 'units' },
+  // group 'sales': customers and suppliers (the user's choice), the business itself, discounts and GST rates
+  { kind: 'customer', label: 'Customers', single: 'Customer', group: 'sales' },
+  { kind: 'supplier', label: 'Suppliers', single: 'Supplier', group: 'sales' },
   // the seller's own name, address, phone and GSTIN, printed on sales invoices (the first active one is used)
-  { kind: 'business', label: 'Our business', single: 'Business' },
+  { kind: 'business', label: 'Our business', single: 'Business', group: 'sales' },
   // named discounts offered on sale lines: data.pct (a %) or data.amount (₹ off a line)
-  { kind: 'discount', label: 'Discounts', single: 'Discount' },
+  { kind: 'discount', label: 'Discounts', single: 'Discount', group: 'sales' },
+  // GST rates offered as chips on sale lines: data.pct; data.default = 'yes' makes it the one filled in by itself
+  { kind: 'gst', label: 'GST rates', single: 'GST rate', group: 'sales' },
 ] as const;
+
+/** Groups of master data lists shown under one chip (with a second row of chips for the lists in it). */
+export const MASTER_GROUPS: Record<string, string> = { units: 'Units & Staff', sales: 'Sales' };
+
+/** GST % filled in on a sale line when neither the product nor an earlier sale gives one and no GST rate in
+ * Master data is marked default: 5%, the rate for edible oils. */
+export const DEFAULT_GST_PCT = 5;
 
 export type MasterKind = (typeof MASTER_KINDS)[number]['kind'];
 
@@ -149,6 +162,23 @@ export const SALES_CHANNELS = ['Online', 'Offline', 'Wholesale'];
 export const PAYMENT_STATUSES = ['Paid', 'Partial', 'Unpaid'];
 /** How the customer paid. */
 export const PAYMENT_MODES = ['Cash', 'Card', 'UPI'];
+
+/** What is still owed on a sale: nothing when Paid, total - amount paid when Partial, else the whole total. */
+export function balanceDue(sale: any): number | null {
+  const total = numOrNull(cleanNumber(sale?.total_value));
+  if (total == null) return null;
+  if (sale?.payment_status === 'Paid') return 0;
+  if (sale?.payment_status === 'Partial') return round2(total - (numOrNull(cleanNumber(sale?.amount_paid)) ?? 0));
+  return total;
+}
+
+/** Where a change sent for review stands. */
+export const REVIEW_STATUSES = [
+  { value: 'pending', label: 'Waiting' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'replaced', label: 'Replaced' },
+];
 /** Usual pack sizes, offered as chips on a sale line. The quantity is still in the product's unit. */
 export const PACK_SIZES = ['500 ml', '1 litre', '5 litres', '15 litres', 'Bulk'];
 

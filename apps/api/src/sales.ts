@@ -7,7 +7,7 @@ import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 import { invoiceHtml } from './invoice.js';
 
-const COLS = ['sale_date', 'invoice_no', 'customer_id', 'channel', 'payment_status', 'payment_mode', 'dispatch_date', 'delivery_details', 'remarks', 'extra_discount', 'round_off'];
+const COLS = ['sale_date', 'invoice_no', 'customer_id', 'channel', 'payment_status', 'payment_mode', 'dispatch_date', 'delivery_details', 'remarks', 'extra_discount', 'round_off', 'amount_paid'];
 const LINE_COLS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount', 'discount_pct', 'discount_id', 'gst_pct'];
 
 // The day a sale belongs to in the date filter: its sale date, else the day it was entered (India time)
@@ -23,8 +23,10 @@ const LINE_SUMMARY = `
         FROM sale_lines sl LEFT JOIN master_items p ON p.id = sl.product_id
        WHERE sl.sale_id = s.id) li ON true`;
 
+// pending_review: the id of a change to this sale waiting for an admin (null when none)
 const SELECT = `
-  SELECT s.*, ${DAY} AS day, c.name AS customer_name, li.line_count, li.products, li.litres, li.kg
+  SELECT s.*, ${DAY} AS day, c.name AS customer_name, li.line_count, li.products, li.litres, li.kg,
+         (SELECT max(r.id) FROM change_requests r WHERE r.entity = 'sales' AND r.entity_id = s.id AND r.status = 'pending') AS pending_review
     FROM sales s
     LEFT JOIN master_items c ON c.id = s.customer_id ${LINE_SUMMARY}`;
 
@@ -39,9 +41,8 @@ const WHERE = `($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY
 const whereArgs = (q: any) => [ymdOrNull(q?.from), ymdOrNull(q?.to), paymentOf(q), /^\d+$/.test(String(q?.customer_id ?? '')) ? Number(q.customer_id) : null];
 
 const DATES: Record<string, string> = { sale_date: 'Sale date', dispatch_date: 'Dispatch date' };
-/** Dates must be YYYY-MM-DD; other text is refused with the field named. */
-const HEAD_NUMBERS: Record<string, string> = { extra_discount: 'Extra discount', round_off: 'Round off' };
-/** Dates must be YYYY-MM-DD, the two money fields numbers (cleaned like the lines); other text is refused with the field named. */
+const HEAD_NUMBERS: Record<string, string> = { extra_discount: 'Extra discount', round_off: 'Round off', amount_paid: 'Amount paid' };
+/** Dates must be YYYY-MM-DD, the money fields numbers (cleaned like the lines); other text is refused with the field named. */
 function notADate(row: Record<string, any>) {
   for (const [k, label] of Object.entries(HEAD_NUMBERS)) {
     if (row[k] == null) continue;
@@ -154,7 +155,9 @@ export function salesRoutes(app: FastifyInstance) {
     const args = whereArgs(req.query);
     const t = (await pool.query(
       `SELECT count(*)::int AS sales, COALESCE(SUM(s.total_value), 0) AS total_value, COALESCE(SUM(s.gst_total), 0) AS gst_total,
-              COALESCE(SUM(s.total_value) FILTER (WHERE s.payment_status IS DISTINCT FROM 'Paid'), 0) AS not_paid_value,
+              COALESCE(SUM(CASE WHEN s.payment_status = 'Paid' THEN 0
+                                WHEN s.payment_status = 'Partial' THEN GREATEST(s.total_value - COALESCE(s.amount_paid, 0), 0)
+                                ELSE s.total_value END), 0) AS not_paid_value,
               SUM(li.litres) AS litres, SUM(li.kg) AS kg
          FROM sales s ${LINE_SUMMARY} WHERE ${WHERE}`, args)).rows[0];
     const counts: Record<string, number> = { all: 0, Paid: 0, Partial: 0, Unpaid: 0, none: 0 };
@@ -215,7 +218,7 @@ export function salesRoutes(app: FastifyInstance) {
     return reply.type('text/html; charset=utf-8').send(html);
   });
 
-  // override: true lets stock go below zero; audit-logged.
+  // override: true lets stock go below zero; audit-logged. finalize: true finalises the sale once saved.
   // invoice_no left empty: the server gives SI-NNNN.
   app.post('/sales', async (req, reply) => {
     const body = (req.body ?? {}) as any;
@@ -230,37 +233,93 @@ export function salesRoutes(app: FastifyInstance) {
         const seq = (await c.query(`SELECT nextval('sale_seq') AS n`)).rows[0].n;
         row.invoice_no = `SI-${String(seq).padStart(4, '0')}`;
       }
+      if (body.finalize === true) row.finalized_at = new Date();
       let rec = await insertRow(c, 'sales', row);
       rec = await writeLines(c, rec, cl.lines);
       rec = await syncStock(c, rec, cl.lines, override);
       const lines = await linesOf(c, rec.id);
       await audit(c, undefined, override ? 'create (override)' : 'create', 'sales', rec.id, null, { ...rec, lines });
+      if (rec.finalized_at) await audit(c, undefined, 'finalize', 'sales', rec.id, null, { finalized_at: rec.finalized_at });
       return { ...rec, lines };
     });
   });
 
   // Send only what changes. `lines`, when sent, replaces every line; stock is corrected with new ledger rows.
+  // finalize: true finalises it after saving. A finalised sale is not saved here: 409 SALE_FINAL (send it for review).
   app.put('/sales/:id', async (req, reply) => {
     const id = Number((req.params as any).id);
     const body = (req.body ?? {}) as any;
-    const row = pick(body, COLS);
-    const override = body.override === true;
-    const bad = notADate(row);
-    if (bad) return reply.code(400).send(bad);
-    const cl = cleanLines(body.lines);
-    if (cl.bad) return reply.code(400).send(cl.bad);
+    const checked = checkChange(body);
+    if (checked.bad) return reply.code(400).send(checked.bad);
+    return tx(async (c) => {
+      const old = (await c.query(`SELECT finalized_at FROM sales WHERE id=$1`, [id])).rows[0];
+      if (!old) return reply.code(404).send({ error: 'Sale not found' });
+      if (old.finalized_at) {
+        return reply.code(409).send({ code: 'SALE_FINAL', error: 'This sale is final. Send the change for review: an admin approves it before it is saved.' });
+      }
+      return updateSale(c, id, body, { finalize: body.finalize === true });
+    });
+  });
+
+  // Ask for a change to a finalised sale. Nothing on the sale changes: the change is kept in change_requests until an
+  // admin approves (then it is saved like a PUT) or rejects it. Body: what PUT takes, plus `reason`. A newer request
+  // for the same sale replaces one still waiting.
+  app.post('/sales/:id/review', async (req, reply) => {
+    const id = Number((req.params as any).id);
+    const body = (req.body ?? {}) as any;
+    const checked = checkChange(body);
+    if (checked.bad) return reply.code(400).send(checked.bad);
     return tx(async (c) => {
       const old = (await c.query(`SELECT * FROM sales WHERE id=$1 FOR UPDATE`, [id])).rows[0];
       if (!old) return reply.code(404).send({ error: 'Sale not found' });
-      const oldLines = await linesOf(c, id);
-      let rec = await updateRow(c, 'sales', id, row);
-      // lines are always worked out again: a new extra discount changes every line's share
-      const lines = 'lines' in body ? cl.lines : oldLines.map(asSent);
-      rec = await writeLines(c, rec, lines);
-      rec = await syncStock(c, rec, lines, override);
-      const newLines = await linesOf(c, id);
-      await audit(c, undefined, override ? 'update (override)' : 'update', 'sales', id, { ...old, lines: oldLines }, { ...rec, lines: newLines });
-      return { ...rec, lines: newLines };
+      const changes: Record<string, any> = { ...checked.row };
+      if ('lines' in body) changes.lines = checked.lines;
+      if (body.override === true) changes.override = true;
+      const replaced = await c.query(
+        `UPDATE change_requests SET status='replaced', decided_at=now() WHERE entity='sales' AND entity_id=$1 AND status='pending' RETURNING id`, [id]);
+      const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim() : null;
+      const request = await insertRow(c, 'change_requests', {
+        entity: 'sales', entity_id: id, changes, snapshot: { ...old, lines: await linesOf(c, id) }, reason,
+      });
+      await audit(c, undefined, 'request change', 'change_requests', request.id, null,
+        { entity: 'sales', entity_id: id, reason, replaced: replaced.rows.map((r) => r.id) });
+      return request;
     });
   });
+}
+
+/** A change as sent (PUT or a review request), checked and cleaned: { row, lines } or { bad }. */
+function checkChange(body: any): { row: Record<string, any>; lines: Record<string, any>[]; bad?: undefined } | { bad: { field: string; error: string; line?: number } } {
+  const row = pick(body, COLS);
+  const bad = notADate(row);
+  if (bad) return { bad };
+  const cl = cleanLines(body.lines);
+  if (cl.bad) return { bad: cl.bad };
+  return { row, lines: cl.lines };
+}
+
+/**
+ * Save a change to a sale (inside a transaction): the PUT, and an approved review request (`approved` = its id, named
+ * in the audit). `body` is what PUT takes; override in it lets stock go below zero, `allowNegative` too (the admin's
+ * "Approve anyway"). Refused input throws an error with statusCode 400.
+ */
+export async function updateSale(c: pg.PoolClient, id: number, body: any, opts: { finalize?: boolean; approved?: number; allowNegative?: boolean } = {}) {
+  const checked = checkChange(body);
+  if (checked.bad) throw Object.assign(new Error(checked.bad.error), { statusCode: 400 });
+  const { row } = checked;
+  const override = body.override === true || opts.allowNegative === true;
+  const old = (await c.query(`SELECT * FROM sales WHERE id=$1 FOR UPDATE`, [id])).rows[0];
+  if (!old) throw Object.assign(new Error('Sale not found'), { statusCode: 404 });
+  const oldLines = await linesOf(c, id);
+  if (opts.finalize && !old.finalized_at) row.finalized_at = new Date();
+  let rec = await updateRow(c, 'sales', id, row);
+  // lines are always worked out again: a new extra discount changes every line's share
+  const lines = 'lines' in body ? checked.lines : oldLines.map(asSent);
+  rec = await writeLines(c, rec, lines);
+  rec = await syncStock(c, rec, lines, override);
+  const newLines = await linesOf(c, id);
+  const action = (opts.approved ? `update (approved change #${opts.approved})` : 'update') + (override ? ' (override)' : '');
+  await audit(c, undefined, action, 'sales', id, { ...old, lines: oldLines }, { ...rec, lines: newLines });
+  if (row.finalized_at) await audit(c, undefined, 'finalize', 'sales', id, null, { finalized_at: row.finalized_at });
+  return { ...rec, lines: newLines };
 }

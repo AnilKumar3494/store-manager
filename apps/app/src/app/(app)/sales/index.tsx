@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { PAYMENT_STATUSES } from '@oilstore/shared';
+import { PAYMENT_STATUSES, balanceDue } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { DateRange } from '@/lib/form';
 import { font, styles } from '@/lib/theme';
@@ -18,6 +18,11 @@ const cols: Col[] = [
     <View>
       <Txt bold>{r.invoice_no ?? `Sale #${r.id}`}</Txt>
       <Txt muted size={font.xs}>{day(r.day)}</Txt>
+      {r.finalized_at || r.pending_review ? (
+        <View style={styles.badgeRow}>
+          {r.finalized_at ? <Badge label="Final" tone="info" /> : null}
+          {r.pending_review ? <Badge label="Change waiting" tone="warn" /> : null}
+        </View>) : null}
     </View>) },
   { key: 'customer_name', label: 'Customer', flex: 2, min: 8, render: (r) => <Txt>{r.customer_name ?? '-'}</Txt> },
   { key: 'products', label: 'Items', flex: 2, min: 9, render: (r) => <Txt>{r.products ?? '-'}</Txt> },
@@ -26,7 +31,8 @@ const cols: Col[] = [
   { key: 'channel', label: 'Channel', min: 5.5, hideOnPhone: true, render: (r) => <Txt>{r.channel ?? '-'}</Txt> },
   { key: 'payment_status', label: 'Payment', min: 6, render: (r) => (r.payment_status || r.payment_mode ? (
     <View style={styles.badgeRow}>
-      {r.payment_status ? <Badge label={r.payment_status} tone={statusTone(r.payment_status)} /> : null}
+      {r.payment_status ? <Badge label={r.payment_status === 'Partial' && balanceDue(r) ? `Partial · ${money(balanceDue(r))} due` : r.payment_status}
+        tone={statusTone(r.payment_status)} /> : null}
       {r.payment_mode ? <Badge label={r.payment_mode} tone="info" /> : null}
     </View>) : <Txt muted>-</Txt>) },
 ];

@@ -6,7 +6,7 @@ import { ADJUST_KINDS, ADJUST_REASONS, MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { BadFieldContext, FormFields, useBadField, useValues, type Choice, type FieldDef } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
-import { Banner, Btn, Card, Screen, Txt, errText, fmt, today, type Tone } from '@/lib/ui';
+import { Banner, Btn, Card, Screen, Txt, errText, fmt, stockLevel, today, type StockLevel, type Tone } from '@/lib/ui';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 
@@ -63,8 +63,19 @@ export default function StockAdjust() {
   let qtyHint = v.kind ? 'Enter the quantity without a sign' : 'No kind chosen: use a minus sign to remove stock';
   if (count) {
     qtyHint = held == null ? 'Type what you counted; the difference is worked out for you'
-      : `System has ${fmt(held, 3)} ${unit}${lot ? ' in this lot' : ''}.`
-        + (Number.isFinite(typed) ? ` Difference to be saved: ${signed(Math.round((typed - held) * 1000) / 1000)} ${unit}` : ' Type what you counted.');
+      // what the system holds is in the pill above
+      : Number.isFinite(typed) ? `Difference to be saved: ${signed(Math.round((typed - held) * 1000) / 1000)} ${unit}` : 'Type what you counted.';
+  }
+
+  // how much there is of the item (or the lot), and what this adjustment leaves, as a coloured pill
+  let level: StockLevel | null = null;
+  if (held != null) {
+    const word = lot ? 'left in this lot' : 'in stock';
+    const n = Number.isFinite(typed) ? typed : 0;
+    const out = v.kind === 'damage' ? n : !v.kind && n < 0 ? -n : 0; // what this takes away
+    const add = v.kind === 'add' ? n : !v.kind && n > 0 ? n : 0; // what this puts in
+    level = stockLevel(Number(held), count ? 0 : out, unit, word, 'after this');
+    if (add) level = { ...level, detail: `→ ${fmt(Math.round((Number(held) + add) * 1000) / 1000, 3)} ${unit} after this`.replace('  ', ' ') };
   }
 
   const fields: FieldDef[] = [
@@ -75,9 +86,10 @@ export default function StockAdjust() {
     // a list, not a dropdown: lot names are long, and the quantity left must stay visible on a phone
     ...(lots.length ? [{ key: 'lot_id', label: 'Lot', type: 'list' as const,
       hint: 'The oldest lot is picked for you. Tap another to change it; tap the picked one again for the whole item (no lot).',
-      choices: lots.map((l) => ({ value: l.lot_id, label: l.short_name, detail: `${fmt(l.balance, 3)} ${unit}`.trim() })) }] : []),
+      choices: lots.map((l) => ({ value: l.lot_id, label: l.short_name, detail: `${fmt(l.balance, 3)} ${unit}`.trim(),
+        detailTone: (Number(l.balance) > 0 ? 'ok' : 'bad') as Tone })) }] : []),
     { key: 'kind', label: 'Kind', type: 'chips', choices: KINDS },
-    { key: 'qty', label: `${count ? 'Counted quantity' : 'Quantity'}${unit ? ` (${unit})` : ''}`, type: 'number', hint: qtyHint },
+    { key: 'qty', label: `${count ? 'Counted quantity' : 'Quantity'}${unit ? ` (${unit})` : ''}`, type: 'number', hint: qtyHint, stock: level },
     { key: 'date', label: 'Date', type: 'date', hint: 'Empty = today' },
     { key: 'reason', label: 'Reason', type: 'chips', choices: REASONS },
     { key: 'note', label: 'Note', type: 'multiline' },

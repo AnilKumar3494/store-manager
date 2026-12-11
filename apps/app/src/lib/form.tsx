@@ -7,12 +7,13 @@ import { MASTER_KINDS } from '@oilstore/shared';
 import { api } from './api';
 import { colors, styles } from './theme';
 import { DateField, TimeField } from './pickers';
-import { Banner, Btn, Card, Field, Input, Txt, errText, tones, type Tone } from './ui';
+import { Banner, Btn, Card, Field, Input, StockPill, Txt, errText, titleCase, tones, type StockLevel, type Tone } from './ui';
 
 export { DateField, TimeField };
 
-// tone: the colour of its chip once picked. detail: shown at the right of its line in a 'list' field (e.g. a quantity)
-export interface Choice { value: string | number; label: string; tone?: Tone; detail?: string }
+// tone: the colour of its chip once picked. detail: shown at the right of its line in a 'list' field (e.g. a quantity);
+// with detailTone it is a coloured pill (green = some left, red = none)
+export interface Choice { value: string | number; label: string; tone?: Tone; detail?: string; detailTone?: Tone }
 
 /**
  * The field the last save was refused for, and why: { field: 'moisture_pct', text: 'Moisture % is not a number: "abc"' }.
@@ -65,7 +66,7 @@ function AddMaster({ kind, data, open, onClose, onAdded }: {
         {/* a tap inside the window must not close it */}
         <Pressable onPress={() => {}} style={styles.modalBox}>
           <Card style={styles.formCard}>
-            <Txt bold>New {single.toLowerCase()}</Txt>
+            <Txt bold>New {single}</Txt>
             {error ? <Banner tone="bad">{error}</Banner> : null}
             {/* in a grid like every form, so the field does not stretch to fill the window's height */}
             <View style={styles.formGrid}>
@@ -122,7 +123,7 @@ export function ChipField({ label, hint, value, onChange, choices, error }: {
           return (
             <Pressable key={String(c.value)} onPress={() => onChange(on ? '' : c.value)}
               style={[styles.chip, on && { backgroundColor: c.tone ? tones[c.tone][1] : colors.primary }]}>
-              <Text style={[styles.chipLabel, { color: on ? colors.white : colors.text }]}>{c.label}</Text>
+              <Text style={[styles.chipLabel, { color: on ? colors.white : colors.text }]}>{titleCase(c.label)}</Text>
             </Pressable>
           );
         })}
@@ -147,7 +148,8 @@ export function ListField({ label, hint, value, onChange, choices, error }: {
             <Pressable key={String(c.value)} onPress={() => onChange(on ? '' : c.value)}
               style={[styles.pickLine, on && styles.pickLineOn]}>
               <Text style={[styles.text, styles.pickName, on && styles.pickOn]}>{c.label}</Text>
-              {c.detail ? <Text style={[styles.text, styles.pickOn]}>{c.detail}</Text> : null}
+              {c.detail && c.detailTone ? <StockPill compact level={{ tone: c.detailTone, label: c.detail }} />
+                : c.detail ? <Text style={[styles.text, styles.pickOn]}>{c.detail}</Text> : null}
             </Pressable>
           );
         })}
@@ -195,6 +197,7 @@ export interface FieldDef {
   placeholder?: string;
   now?: boolean;      // for type 'time': a "Now" button that fills in the device's current time
   keyboard?: KeyboardTypeOptions; // for text fields: which keypad a phone opens (the value stays plain text)
+  stock?: StockLevel | null; // for number fields: how much there is, as a coloured pill under the box
 }
 
 /**
@@ -219,7 +222,7 @@ export function FormFields({ fields, values, onChange, pairs }: {
         placeholder={f.placeholder} error={error} addNew={f.master} addData={f.addData} />
     );
     return (
-      <Input key={f.key} label={f.label} hint={f.hint} value={String(v)} onChangeText={set} placeholder={f.placeholder} error={error} warn={f.warn}
+      <Input key={f.key} label={f.label} hint={f.hint} value={String(v)} onChangeText={set} placeholder={f.placeholder} error={error} warn={f.warn} stock={f.stock}
         keyboardType={f.keyboard ?? (f.type === 'number' ? 'decimal-pad' : 'default')}
         multiline={f.type === 'multiline'} wide={f.type === 'multiline'} />
     );

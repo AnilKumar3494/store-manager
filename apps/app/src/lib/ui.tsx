@@ -18,9 +18,19 @@ export const fmt = (v: any, digits = 2): string => {
   return n.toLocaleString('en-IN', { maximumFractionDigits: digits });
 };
 /** Headings in Title Case: "Oil by type" -> "Oil by Type". Small joining words stay lower case (except first), units in brackets are left as written. */
-const SMALL = new Set(['a', 'an', 'and', 'or', 'of', 'by', 'in', 'on', 'to', 'the', 'per', 'for', 'at', 'from']);
-export const titleCase = (s: string) => String(s).split(' ')
-  .map((w, i) => (w.startsWith('(') || (i > 0 && SMALL.has(w.toLowerCase())) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+const SMALL = new Set(['a', 'an', 'and', 'or', 'of', 'by', 'in', 'on', 'to', 'the', 'per', 'for', 'at', 'from', 'vs', 'x']);
+// units stay as written wherever they stand ("500 ml", "Min 50 kg", "₹80 / kg")
+const UNITS = new Set(['ml', 'kg', 'g', 'l', 'mm', 'cm', 'km', 'hr', 'hrs', 'min', 'pcs']);
+/**
+ * Title Case for labels, buttons, chips, badges and headings: every word starts with a capital, except small joining
+ * words (not first), units, and anything that is not a plain word (e-mail, web address, number).
+ * The rest of each word is left as written, so GST, UPI, SI-0003 stay as they are. Not for sentences (hints, notes).
+ */
+export const titleCase = (s: any): any => (typeof s !== 'string' ? s : s.split(' ').map((w, i) => {
+  const bare = w.replace(/[^\p{L}]/gu, '').toLowerCase();
+  if (/[@/.]\p{L}/u.test(w) || UNITS.has(bare) || (i > 0 && SMALL.has(bare))) return w;
+  return w.replace(/^([^\p{L}\p{N}]*)(\p{Ll})/u, (_, lead, c) => lead + c.toUpperCase()); // after a "+" or "₹", never after a digit ("3rd")
+}).join(' '));
 /** "₹6,435", "₹93.30": whole rupees without paise, otherwise always two digits of paise. */
 export const money = (v: any) => {
   if (v === null || v === undefined || v === '') return '-';
@@ -71,12 +81,15 @@ export function Card({ children, style }: { children: React.ReactNode; style?: S
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
-export function Screen({ title, subtitle, actions, children }: {
-  title: string; subtitle?: string; actions?: React.ReactNode; children: React.ReactNode;
+/** `scrollTop`: when this changes to something set, the screen scrolls back to the top (e.g. a form opened there). */
+export function Screen({ title, subtitle, actions, scrollTop, children }: {
+  title: string; subtitle?: string; actions?: React.ReactNode; scrollTop?: any; children: React.ReactNode;
 }) {
   const wide = useWide();
+  const scroller = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
+  React.useEffect(() => { if (scrollTop) scroller.current?.scrollTo({ y: 0, animated: true }); }, [scrollTop]);
   return (
-    <ScrollView style={styles.screenScroll} contentContainerStyle={[styles.screenContent, wide && styles.screenContentWide]}
+    <ScrollView ref={scroller} style={styles.screenScroll} contentContainerStyle={[styles.screenContent, wide && styles.screenContentWide]}
       keyboardShouldPersistTaps="handled">
       <View style={styles.screenInner}>
         <View style={styles.screenHeader}>
@@ -104,7 +117,7 @@ export function Btn({ label, onPress, kind = 'primary', small, disabled, loading
     <Pressable onPress={onPress} disabled={disabled || loading}
       style={({ pressed }) => [styles.btn, small && styles.btnSmall, { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.8 : 1 },
         kind === 'ghost' && styles.btnGhost, kind === 'caution' && styles.btnCaution, style]}>
-      {loading ? <ActivityIndicator color={fg} /> : <Text style={[styles.btnLabel, small && styles.btnLabelSmall, { color: fg }]}>{label}</Text>}
+      {loading ? <ActivityIndicator color={fg} /> : <Text style={[styles.btnLabel, small && styles.btnLabelSmall, { color: fg }]}>{titleCase(label)}</Text>}
     </Pressable>
   );
 }
@@ -120,7 +133,7 @@ export function Badge({ label, tone = 'neutral', onPress }: { label: string; ton
   const [bg, fg] = tones[tone];
   const pill = (
     <View style={[styles.badge, { backgroundColor: bg }]}>
-      <Text style={[styles.badgeLabel, { color: fg }]}>{label}</Text>
+      <Text style={[styles.badgeLabel, { color: fg }]}>{titleCase(label)}</Text>
     </View>
   );
   return onPress ? <Pressable onPress={onPress}>{pill}</Pressable> : pill;
@@ -159,7 +172,7 @@ export function Chips({ options, value, onChange }: {
       {options.map((o) => (
         <Pressable key={o.value} onPress={() => onChange(o.value)}
           style={[styles.chip, value === o.value && styles.chipActive]}>
-          <Text style={[styles.chipLabel, { color: value === o.value ? colors.white : colors.text }]}>{o.label}</Text>
+          <Text style={[styles.chipLabel, { color: value === o.value ? colors.white : colors.text }]}>{titleCase(o.label)}</Text>
         </Pressable>
       ))}
     </ScrollView>
@@ -176,7 +189,7 @@ export function Tabs({ options, value, onChange }: {
         <Pressable key={o.value} onPress={() => onChange(o.value)} accessibilityRole="tab"
           accessibilityState={{ selected: value === o.value }}
           style={[styles.screenTab, value === o.value && styles.screenTabActive]}>
-          <Text style={[styles.screenTabLabel, value === o.value && styles.screenTabLabelActive]}>{o.label}</Text>
+          <Text style={[styles.screenTabLabel, value === o.value && styles.screenTabLabelActive]}>{titleCase(o.label)}</Text>
         </Pressable>
       ))}
     </View>
@@ -321,7 +334,7 @@ export function Meter({ pct }: { pct: number | null | undefined }) {
 export function KV({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <View style={styles.kv}>
-      <Txt muted>{label}</Txt>
+      <Txt muted>{titleCase(label)}</Txt>
       <View style={styles.cardValue}>{typeof value === 'string' || typeof value === 'number' ? <Txt>{value}</Txt> : value}</View>
     </View>
   );
@@ -332,27 +345,90 @@ export function KV({ label, value }: { label: string; value: React.ReactNode }) 
  * `error`: why the last save was refused for this field, shown in red in place of the hint.
  * `warn`: the hint is a caution (shown in yellow), e.g. more than a lot holds.
  */
-export function Field({ label, hint, wide, error, warn, children }: {
-  label?: string; hint?: React.ReactNode; wide?: boolean; error?: string; warn?: boolean; children: React.ReactNode;
+export function Field({ label, hint, wide, error, warn, stock, children }: {
+  label?: string; hint?: React.ReactNode; wide?: boolean; error?: string; warn?: boolean; stock?: StockLevel | null; children: React.ReactNode;
 }) {
   return (
     <View style={[styles.field, wide && styles.fieldWide]}>
-      {label ? <Txt muted size={font.sm}>{label}</Txt> : null}
+      {label ? <Txt muted size={font.sm}>{titleCase(label)}</Txt> : null}
       {children}
+      {stock ? <StockPill level={stock} /> : null}
       {error ? <Text style={styles.fieldError}>{error}</Text>
         : hint ? (warn ? <Text style={styles.fieldWarn}>{hint}</Text> : <Txt muted size={font.xs}>{hint}</Txt>) : null}
     </View>
   );
 }
 
-export function Input(props: React.ComponentProps<typeof TextInput> & { label?: string; hint?: React.ReactNode; wide?: boolean; error?: string; warn?: boolean }) {
-  const { label, hint, wide, error, warn, style, ...rest } = props;
+export function Input(props: React.ComponentProps<typeof TextInput> & {
+  label?: string; hint?: React.ReactNode; wide?: boolean; error?: string; warn?: boolean; stock?: StockLevel | null;
+}) {
+  const { label, hint, wide, error, warn, stock, style, ...rest } = props;
   return (
-    <Field label={label} hint={hint} wide={wide} error={error} warn={warn}>
+    <Field label={label} hint={hint} wide={wide} error={error} warn={warn} stock={stock}>
       <TextInput placeholderTextColor={colors.placeholder} {...rest}
         style={[styles.input, rest.multiline && styles.inputMultiline, error ? styles.inputBad : null, style]} />
     </Field>
   );
+}
+
+/**
+ * A section that folds away: tap its title to open or close it. Closed, `summary` says what is inside
+ * (e.g. "5% off · GST 5%"), so nothing set there is hidden from view. `forceOpen` keeps it open (a refused
+ * save names a field inside). `style` goes on the whole section (e.g. styles.sectionTitle for the space above).
+ */
+export function Collapsible({ title, summary, initiallyOpen = false, forceOpen, right, style, children }: {
+  title: string; summary?: React.ReactNode; initiallyOpen?: boolean; forceOpen?: boolean;
+  right?: React.ReactNode; // shown at the end of the title row whether open or not (e.g. a Remove button)
+  style?: StyleProp<ViewStyle>; children: React.ReactNode;
+}) {
+  const [open, setOpen] = React.useState(initiallyOpen);
+  const shown = open || !!forceOpen;
+  return (
+    <View style={[styles.collapse, style]}>
+      <View style={styles.collapseHead}>
+        <Pressable onPress={() => setOpen(!shown)} style={styles.collapseToggle}
+          accessibilityRole="button" accessibilityState={{ expanded: shown }}>
+          <Txt bold color={colors.primary}>{shown ? '▾' : '▸'}  {titleCase(title)}</Txt>
+          {!shown && summary ? <Txt muted size={font.sm} style={styles.collapseSummary}>{summary}</Txt> : null}
+        </Pressable>
+        {right}
+      </View>
+      {shown ? children : null}
+    </View>
+  );
+}
+
+/** How much of something there is, as a coloured pill: green = enough, yellow = short, red = none. */
+export interface StockLevel { tone: Tone; label: string; detail?: string }
+
+/** The pill under a quantity field (or at the right of a lot line): the amount bold, then what it means. */
+export function StockPill({ level, compact }: { level: StockLevel; compact?: boolean }) {
+  const [bg, fg] = tones[level.tone];
+  return (
+    <View style={[styles.stockPill, compact && styles.stockPillCompact, { backgroundColor: bg }]}>
+      <Text style={[styles.stockPillLabel, { color: fg }]}>{titleCase(level.label)}</Text>
+      {level.detail ? <Text style={[styles.stockPillDetail, { color: fg }]}>{level.detail}</Text> : null}
+    </View>
+  );
+}
+
+/**
+ * The pill for a quantity about to be taken out: `have` = what there is now, `use` = what this entry takes
+ * (0 or not a number = nothing typed yet), `word` = "in stock" / "left in this lot", `after` = "after this sale".
+ * Enough: green "35 kg in stock" · "19 kg after this sale". More than there is: yellow "Short by 5 kg" · "35 kg in stock".
+ * Nothing there: red "Out of stock".
+ */
+export function stockLevel(have: number, use: number, unit: string, word = 'in stock', after = 'after this'): StockLevel {
+  const u = unit ? ` ${unit}` : '';
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const taking = Number.isFinite(use) && use > 0 ? use : 0;
+  const left = r3(have - taking);
+  if (have <= 0) {
+    return { tone: 'bad', label: word === 'in stock' ? 'Out of stock' : 'None left',
+      detail: taking ? `Short by ${fmt(r3(taking - have), 3)}${u}` : have < 0 ? `${fmt(have, 3)}${u} on record` : undefined };
+  }
+  if (left < 0) return { tone: 'warn', label: `Short by ${fmt(-left, 3)}${u}`, detail: `${fmt(have, 3)}${u} ${word}` };
+  return { tone: 'ok', label: `${fmt(have, 3)}${u} ${word}`, detail: taking ? `→ ${fmt(left, 3)}${u} ${after}` : undefined };
 }
 
 /**

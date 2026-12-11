@@ -16,10 +16,10 @@ const day = (v: any) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLo
 
 /** The item by name, with what kind it is small and grey under it. An item missing from master data says so. */
 function ItemName({ r }: { r: any }) {
-  const kind = String(r.item_key).startsWith('raw:') ? 'Raw material' : 'Finished goods';
+  const kind = String(r.item_key).startsWith('raw:') ? 'Raw Material' : 'Finished Goods';
   return (
     <View>
-      <Txt bold>{r.item_name ?? 'Item not in master data'}</Txt>
+      <Txt bold>{r.item_name ?? 'Item Not in Master Data'}</Txt>
       <Txt muted size={font.xs}>{r.item_name ? kind : `${kind} #${String(r.item_key).split(':')[1]}`}</Txt>
     </View>
   );
@@ -32,11 +32,16 @@ function BatchValue({ b }: { b: any }) {
   const missing = [has(b.oil_litres) && b.oil_price == null && 'oil', has(b.cake_kg) && b.cake_price == null && 'oil cake'].filter(Boolean);
   const out = !hasOut ? '-' : !missing.length ? money(b.output_value)
     : Number(b.output_value) ? `${money(b.output_value)} (${missing.join(' and ')}: no price set)` : 'No price set';
+  // oil and oil cake apart: "450 L x ₹143 = ₹64,350"
+  const part = (qty: any, price: any, unit: string) => (!has(qty) ? '-' : price == null ? 'No price set'
+    : `${fmt(qty, 3)} ${unit} x ${money(price)} = ${money(Math.round(Number(qty) * Number(price) * 100) / 100)}`);
   const seed = !has(b.input_qty_kg) ? '-' : b.uncosted ? (b.lot_id == null ? 'No source lot' : 'The lot has no rate') : money(b.seed_cost);
   const margin = hasOut && !b.unpriced && has(b.input_qty_kg) && !b.uncosted ? money(Number(b.output_value) - Number(b.seed_cost)) : '-';
   return (
     <Card style={styles.formCard}>
       <Txt bold>Value</Txt>
+      <KV label="Oil value" value={part(b.oil_litres, b.oil_price, 'L')} />
+      <KV label="Oil cake value" value={part(b.cake_kg, b.cake_price, 'kg')} />
       <KV label="Output value" value={out} />
       <KV label="Seed cost" value={seed} />
       <KV label="Margin" value={margin} />

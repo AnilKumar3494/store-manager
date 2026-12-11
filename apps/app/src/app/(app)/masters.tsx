@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { MASTER_KINDS, PRODUCT_TYPES } from '@oilstore/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { DEFAULT_GST_PCT, MASTER_GROUPS, MASTER_KINDS, PRODUCT_TYPES, rawKey } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { FormFields, useMasters, useValues, type FieldDef } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
-import { Banner, Btn, Card, Chips, DataList, Screen, Txt, errText } from '@/lib/ui';
+import { Badge, Banner, Btn, Card, Chips, DataList, Screen, Txt, errText, fmt, money, titleCase, type Col } from '@/lib/ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 const minStock: FieldDef = { key: 'min_stock', label: 'Minimum stock level', type: 'number', hint: 'Used later for low-stock alerts' };
@@ -21,6 +21,15 @@ const addressFields: FieldDef[] = [
   { key: 'pin', label: 'PIN code', keyboard: 'number-pad' },
 ];
 const PARTY = ['supplier', 'customer', 'business'];
+
+/** The group a list belongs to ('sales'), or null. */
+const groupOf = (kind: string): string | null => (MASTER_KINDS.find((m) => m.kind === kind) as any)?.group ?? null;
+/** The first row of chips: every list not in a group, and one chip per group where its first list stood. */
+const topChips = MASTER_KINDS.flatMap((m) => {
+  const g = groupOf(m.kind);
+  if (!g) return [{ value: m.kind as string, label: m.label as string }];
+  return MASTER_KINDS.find((x) => groupOf(x.kind) === g) === m ? [{ value: g, label: MASTER_GROUPS[g] }] : [];
+});
 
 /** Extra fields per list, on top of Name. All optional. Lists not named here have only a name. */
 const extra: Record<string, FieldDef[]> = {
@@ -43,9 +52,80 @@ const extra: Record<string, FieldDef[]> = {
     { key: 'amount', label: 'Or a fixed amount (₹)', type: 'number', hint: 'Off one sale line. Used when no % is set.' },
   ],
   business: [...contactFields, { key: 'gstin', label: 'GSTIN' }, ...addressFields],
+  // GST rates offered as chips on a sale line; the default one is filled in by itself
+  gst: [
+    { key: 'pct', label: 'GST %', type: 'number' },
+    { key: 'default', label: 'Default', type: 'chips', choices: [{ value: 'yes', label: 'Default rate' }],
+      hint: `Filled in on a new sale line when the product has no GST % of its own. None marked: ${DEFAULT_GST_PCT}% (edible oils).` },
+  ],
   employee: [phone],
   location: [{ key: 'type', label: 'Type', type: 'select', choices: choice(['Warehouse', 'Storage bin', 'Oil tank']) }],
 };
+
+/**
+ * Products as tidy cards: the name with its type, GST and minimum stock as small pills and "Made from …" under it,
+ * then the selling price per unit. On a wide screen the same as table columns.
+ */
+const productCols = (materials: any[] | undefined): Col[] => [
+  { key: 'name', label: 'Product', flex: 2, primary: true, render: (r) => {
+    const d = r.data ?? {};
+    const unit = d.unit ? ` ${d.unit === 'litre' ? 'L' : d.unit}` : '';
+    const type = PRODUCT_TYPES.find((t) => t.value === d.product_type)?.label;
+    const made = materials?.find((m) => String(m.id) === String(d.material_id))?.name;
+    const pills = [
+      type ? <Badge key="t" label={type} tone={d.product_type === 'oil' ? 'info' : 'neutral'} /> : null,
+      d.gst_pct !== '' && d.gst_pct != null ? <Badge key="g" label={`GST ${fmt(d.gst_pct)}%`} /> : null,
+      d.min_stock !== '' && d.min_stock != null ? <Badge key="m" label={`Min ${fmt(d.min_stock, 3)}${unit}`} tone="warn" /> : null,
+    ].filter(Boolean);
+    return (
+      <View style={styles.productName}>
+        <Txt bold>{r.name ?? `#${r.id}`}</Txt>
+        {pills.length ? <View style={styles.badgeRow}>{pills}</View> : null}
+        {made ? <Txt muted>Made from {made}</Txt> : null}
+      </View>
+    );
+  } },
+  { key: 'price', label: 'Selling price', min: 7, render: (r) => {
+    const d = r.data ?? {};
+    return d.price !== '' && d.price != null
+      ? <Txt bold>{money(d.price)}<Txt muted> / {d.unit || 'unit'}</Txt></Txt>
+      : <Txt muted>Not set</Txt>;
+  } },
+];
+
+/**
+ * Raw materials as tidy cards: the name with its unit and minimum stock as pills and the products made from it under
+ * it, then what is in stock now (from the Stock page's figures), marked Low at or below the minimum.
+ */
+const materialCols = (products: any[] | undefined, stock: any[] | undefined): Col[] => [
+  { key: 'name', label: 'Raw material', flex: 2, primary: true, render: (r) => {
+    const d = r.data ?? {};
+    const makes = (products ?? []).filter((p) => p.active && String(p.data?.material_id) === String(r.id)).map((p) => p.name);
+    const pills = [
+      d.unit ? <Badge key="u" label={d.unit} /> : null,
+      d.min_stock !== '' && d.min_stock != null ? <Badge key="m" label={`Min ${fmt(d.min_stock, 3)}${d.unit ? ` ${d.unit}` : ''}`} tone="warn" /> : null,
+    ].filter(Boolean);
+    return (
+      <View style={styles.productName}>
+        <Txt bold>{r.name ?? `#${r.id}`}</Txt>
+        {pills.length ? <View style={styles.badgeRow}>{pills}</View> : null}
+        {makes.length ? <Txt muted>Makes {makes.join(' · ')}</Txt> : null}
+      </View>
+    );
+  } },
+  { key: 'stock', label: 'In stock', min: 7, render: (r) => {
+    const item = stock?.find((i) => i.item_key === rawKey(r.id));
+    if (!stock) return <Txt muted>…</Txt>;
+    const unit = item?.unit ?? r.data?.unit ?? '';
+    const bal = Number(item?.balance ?? 0);
+    return (
+      <View style={styles.badgeRow}>
+        <Txt bold color={bal < 0 ? colors.danger : undefined}>{fmt(bal, 3)}{unit ? <Txt muted> {unit}</Txt> : null}</Txt>
+        {item?.low ? <Badge label="Low" tone="warn" /> : null}
+      </View>
+    );
+  } },
+];
 
 export default function Masters() {
   const qc = useQueryClient();
@@ -59,7 +139,7 @@ export default function Masters() {
   const [error, setError] = useState('');
   const { data, error: loadError } = useMasters(kind, true);
   const meta = MASTER_KINDS.find((k) => k.kind === kind)!;
-  const single = meta.single.toLowerCase();
+  const single = meta.single; // "GST rate" keeps its capitals
   const fields: FieldDef[] = [{ key: 'name', label: 'Name' }, ...(extra[kind] ?? [])];
   const party = PARTY.includes(kind); // customers and suppliers: form in two sections, list shows phone and village / city
 
@@ -87,6 +167,8 @@ export default function Masters() {
   });
 
   const { data: materials } = useMasters('material', true); // to show "Made from" by name
+  const { data: products } = useMasters('product', true); // a raw material's card names what is made from it
+  const { data: stock } = useQuery({ queryKey: ['stock'], queryFn: () => api<any[]>('/stock'), enabled: kind === 'material' });
   /** What to show for one extra field: a material's name, a chip's label, or the value itself. */
   const shown = (f: FieldDef | undefined, x: any) => (f?.type === 'master'
     ? materials?.find((m) => String(m.id) === String(x))?.name ?? x
@@ -96,18 +178,26 @@ export default function Masters() {
     .filter(([, x]) => x !== '' && x != null)
     .map(([k, x]) => { const f = fields.find((d) => d.key === k); return `${f?.label ?? k}: ${shown(f, x)}`; }).join(' · ') || '-';
 
+  const pick = (k: string) => { setKind(k); setEditing(null); setError(''); };
+
   return (
-    <Screen title="Master data" subtitle="The lists other forms pick from. Nothing is required."
+    // opening an item (or + Add) scrolls up to the form, which sits at the top
+    <Screen title="Master data" subtitle="The lists other forms pick from. Nothing is required." scrollTop={editing}
       actions={<Btn label={`+ Add ${single}`} onPress={() => open({})} />}>
-      <Chips value={kind} onChange={(k) => { setKind(k); setEditing(null); setError(''); }}
-        options={MASTER_KINDS.map((k) => ({ value: k.kind, label: k.label }))} />
+      {/* lists in a group (e.g. Sales) share one chip; a second row picks the list inside it */}
+      <Chips value={groupOf(kind) ?? kind} onChange={(k) => pick(MASTER_GROUPS[k] ? MASTER_KINDS.find((m) => groupOf(m.kind) === k)!.kind : k)}
+        options={topChips} />
+      {groupOf(kind) ? (
+        <Chips value={kind} onChange={pick}
+          options={MASTER_KINDS.filter((m) => groupOf(m.kind) === groupOf(kind)).map((m) => ({ value: m.kind, label: m.label }))} />
+      ) : null}
 
       {loadError ? <Banner tone="bad">{errText(loadError)}</Banner> : null}
       {error && !editing ? <Banner tone="bad">{error}</Banner> : null}
 
       {editing ? (
         <Card style={styles.formCard}>
-          <Txt bold>{editing.id ? `Edit ${single}` : `New ${single}`}</Txt>
+          <Txt bold>{titleCase(editing.id ? `Edit ${single}` : `New ${single}`)}</Txt>
           {error ? <Banner tone="bad">{error}</Banner> : null}
           {party ? (
             <>
@@ -124,7 +214,11 @@ export default function Masters() {
         </Card>
       ) : null}
 
-      <DataList rows={loadError ? [] : data} onPress={open} empty={`No ${meta.label.toLowerCase()} yet.`} cols={[
+      <DataList rows={loadError ? [] : data} onPress={open} empty={`No ${meta.label.toLowerCase()} yet.`} cols={kind === 'product' || kind === 'material' ? [
+        ...(kind === 'product' ? productCols(materials) : materialCols(products, stock)),
+        { key: 'active', label: 'Status', render: (r) => (
+          <Btn small kind={r.active ? 'ghost' : 'caution'} label={r.active ? 'Active' : 'Inactive'} onPress={() => toggle.mutate(r)} />) },
+      ] : [
         { key: 'name', label: 'Name', flex: 2, primary: true, render: (r) => <Txt bold>{r.name ?? `#${r.id}`}</Txt> },
         ...(party ? [
           { key: 'phone', label: 'Phone', render: (r: any) => <Txt muted>{r.data?.phone || '-'}</Txt> },

@@ -140,7 +140,8 @@ export const styles = StyleSheet.create({
   cardGrid: { flexDirection: 'row', flexWrap: 'wrap', margin: -rem(space.sm) / 2 },
   cardCell: { padding: rem(space.sm) / 2 },
   cardTitle: { marginBottom: rem(space.xs) },
-  cardLine: { flexDirection: 'row', justifyContent: 'space-between', gap: rem(space.md), paddingVertical: rem(0.125) },
+  // label and value line up on their first line of text (a button's label too)
+  cardLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: rem(space.md), paddingVertical: rem(0.125) },
   cardValue: { flexShrink: 1, alignItems: 'flex-end' },
   loader: { margin: rem(space.xl) },
   // what opens under a row: in the table a tinted band, in a card a section below a line
@@ -188,6 +189,21 @@ export const styles = StyleSheet.create({
   inputBad: { borderColor: colors.danger, borderWidth: 2, backgroundColor: colors.dangerSoft },
   fieldError: { color: colors.danger, fontSize: rem(font.xs), fontWeight: '700' },
   fieldWarn: { color: colors.warn, fontSize: rem(font.xs), fontWeight: '700' },
+  // how much there is, under a quantity field: a coloured pill, amount bold (StockPill)
+  stockPill: {
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', alignSelf: 'flex-start', columnGap: rem(space.sm),
+    borderRadius: rem(radius.pill), paddingVertical: rem(space.xs), paddingHorizontal: rem(space.md),
+  },
+  stockPillCompact: { alignSelf: 'center', paddingHorizontal: rem(0.625) },
+  stockPillLabel: { fontSize: rem(font.md), fontWeight: '700' },
+  stockPillDetail: { fontSize: rem(font.sm), fontWeight: '600' },
+  // a product's name block in Master data: name, pills, "Made from"
+  productName: { gap: rem(space.xs) },
+  // what a change sent for review would do, one line each (ChangeSummary)
+  changeList: { gap: rem(space.xs) },
+  // one change request on the Approvals screen
+  reviewCard: { gap: rem(space.sm) },
+  reviewHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: rem(space.sm) },
   dateRange: { flexDirection: 'row', gap: rem(space.sm), flexWrap: 'wrap' },
   inputMultiline: { minHeight: rem(size.multiline), textAlignVertical: 'top' },
   // form
@@ -201,8 +217,15 @@ export const styles = StyleSheet.create({
   formCard: { gap: rem(space.md) },
   // one line of a sale (a product with its quantity and rate), boxed so the lines stay apart
   saleLine: { borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.md), padding: rem(space.md), gap: rem(space.md), backgroundColor: colors.rowAlt },
-  saleLineHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: rem(space.sm) },
   sectionTitle: { marginTop: rem(space.md) },
+  // a section that folds away (Collapsible): the title row is the button, the summary sits at its right when closed
+  collapse: { gap: rem(space.md) },
+  collapseHead: { flexDirection: 'row', alignItems: 'center', gap: rem(space.sm) },
+  collapseToggle: {
+    flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
+    columnGap: rem(space.md), rowGap: rem(space.xs), minHeight: rem(size.control),
+  },
+  collapseSummary: { flexShrink: 1, textAlign: 'right' },
   // photos (invoice pictures)
   photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md) },
   photoBox: { width: rem(size.photo), gap: rem(space.xs) },
