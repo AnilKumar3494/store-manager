@@ -11,10 +11,10 @@ const COLS = ['sale_date', 'invoice_no', 'customer_id', 'channel', 'payment_stat
 const LINE_COLS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount', 'discount_pct', 'discount_id', 'gst_pct'];
 
 // The day a sale belongs to in the date filter: its sale date, else the day it was entered (India time)
-const DAY = `COALESCE(s.sale_date, (s.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
+export const DAY = `COALESCE(s.sale_date, (s.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
 
 // Per sale: how many lines, the products in words, and the quantity per unit (litres of oil, kg of cake)
-const LINE_SUMMARY = `
+export const LINE_SUMMARY = `
     LEFT JOIN LATERAL (
       SELECT count(*)::int AS line_count,
              string_agg(DISTINCT p.name, ', ') AS products,

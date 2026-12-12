@@ -152,12 +152,13 @@ export function Banner({ tone = 'info', children }: { tone?: Tone; children: Rea
   );
 }
 
-export function Stat({ label, value, unit, tone, onPress }: {
-  label: string; value: React.ReactNode; unit?: string; tone?: Tone; onPress?: () => void;
+/** A figure tile. `wide`: more room, for money with paise. */
+export function Stat({ label, value, unit, tone, onPress, wide }: {
+  label: string; value: React.ReactNode; unit?: string; tone?: Tone; onPress?: () => void; wide?: boolean;
 }) {
   const fg = tone ? tones[tone][1] : colors.text;
   return (
-    <Pressable onPress={onPress} disabled={!onPress} style={[styles.card, styles.stat]}>
+    <Pressable onPress={onPress} disabled={!onPress} style={[styles.card, styles.stat, wide && styles.statWide]}>
       <Txt muted size={font.sm}>{titleCase(label)}</Txt>
       <Txt size={font.xl} bold color={fg}>{value}<Txt muted size={font.sm}> {unit}</Txt></Txt>
     </Pressable>
@@ -313,12 +314,12 @@ export function CardGrid<T>({ items, render, keyOf, min = size.cardMin, empty = 
   );
 }
 
-/** A small figure tile inside a card: label above, value with its unit. `strong` tints it (the headline figure). */
-export function Metric({ label, value, unit, tone, strong }: {
-  label: string; value: React.ReactNode; unit?: string; tone?: Tone; strong?: boolean;
+/** A small figure tile inside a card: label above, value with its unit. `strong` tints it (the headline figure), `wide` gives money room. */
+export function Metric({ label, value, unit, tone, strong, wide }: {
+  label: string; value: React.ReactNode; unit?: string; tone?: Tone; strong?: boolean; wide?: boolean;
 }) {
   return (
-    <View style={[styles.metric, strong && styles.metricStrong]}>
+    <View style={[styles.metric, strong && styles.metricStrong, wide && styles.metricWide]}>
       <Txt muted size={font.xs}>{label}</Txt>
       <Txt bold color={tone ? tones[tone][1] : undefined}>{value}{unit && value !== '-' ? <Txt muted size={font.xs}> {unit}</Txt> : null}</Txt>
     </View>
@@ -329,6 +330,16 @@ export function Metric({ label, value, unit, tone, strong }: {
 export function Meter({ pct }: { pct: number | null | undefined }) {
   const p = Math.max(0, Math.min(100, Number(pct) || 0));
   return <View style={styles.meter}><View style={[styles.meterFill, { width: `${p}%` }]} /></View>;
+}
+
+/** A report card (Reports screen): tappable when `onPress` is given. */
+export function ReportCard({ onPress, children }: { onPress?: () => void; children: React.ReactNode }) {
+  return (
+    <Pressable onPress={onPress} disabled={!onPress}
+      style={({ pressed }) => [styles.card, styles.reportCard, pressed && styles.reportCardPressed]}>
+      {children}
+    </Pressable>
+  );
 }
 
 export function KV({ label, value }: { label: string; value: React.ReactNode }) {

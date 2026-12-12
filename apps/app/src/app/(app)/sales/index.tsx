@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { PAYMENT_STATUSES, balanceDue } from '@oilstore/shared';
 import { api } from '@/lib/api';
-import { DateRange } from '@/lib/form';
+import { DateRange, useMasters } from '@/lib/form';
 import { font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Chips, DataList, Screen, Stat, Txt, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
 
@@ -37,14 +37,26 @@ const cols: Col[] = [
     </View>) : <Txt muted>-</Txt>) },
 ];
 
+const ymd = (v: any) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? String(v) : '');
+
 export default function SalesList() {
-  // opens with no dates (every sale); pick dates to narrow
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  // opens with no dates (every sale); pick dates to narrow. A link (e.g. from Reports) may give
+  // ?from=&to= (the dates to open on) and ?customer_id= (only that customer's sales, until cleared).
+  const params = useLocalSearchParams<{ from?: string; to?: string; customer_id?: string }>();
+  const [from, setFrom] = useState(ymd(params.from));
+  const [to, setTo] = useState(ymd(params.to));
+  const linked = useRef(`${params.from ?? ''}|${params.to ?? ''}`);
+  useEffect(() => { // a new link while the screen stays open
+    const key = `${params.from ?? ''}|${params.to ?? ''}`;
+    if (key !== linked.current) { linked.current = key; setFrom(ymd(params.from)); setTo(ymd(params.to)); }
+  }, [params.from, params.to]);
+  const customer = /^\d+$/.test(String(params.customer_id ?? '')) ? String(params.customer_id) : '';
   const [payment, setPayment] = useState('all'); // Paid | Partial | Unpaid, or 'all'
-  const query = `from=${from}&to=${to}&payment=${payment}`;
-  const { data, error } = useQuery({ queryKey: ['sales', from, to, payment], queryFn: () => api<any[]>(`/sales?${query}`) });
-  const { data: summary } = useQuery({ queryKey: ['sales', 'summary', from, to, payment], queryFn: () => api<any>(`/sales/summary?${query}`) });
+  const query = `from=${from}&to=${to}&payment=${payment}&customer_id=${customer}`;
+  const { data, error } = useQuery({ queryKey: ['sales', from, to, payment, customer], queryFn: () => api<any[]>(`/sales?${query}`) });
+  const { data: summary } = useQuery({ queryKey: ['sales', 'summary', from, to, payment, customer], queryFn: () => api<any>(`/sales/summary?${query}`) });
+  const { data: customers } = useMasters('customer');
+  const customerName = customers?.find((c: any) => String(c.id) === customer)?.name ?? data?.[0]?.customer_name ?? `Customer #${customer}`;
   // each chip says how many sales it holds in these dates
   const chips = [{ value: 'all', label: 'All' }, ...PAYMENT_STATUSES.map((p) => ({ value: p, label: p }))]
     .map((o) => ({ ...o, label: summary?.counts ? `${o.label} (${summary.counts[o.value] ?? 0})` : o.label }));
@@ -53,6 +65,12 @@ export default function SalesList() {
     <Screen title="Sales" subtitle="What was sold to whom. Saving a sale takes it out of finished goods stock."
       actions={<Btn label="+ New sale" onPress={() => router.navigate('/sales/new' as any)} />}>
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
+      {customer ? (
+        <View style={styles.filterRow}>
+          <Badge label={`Customer: ${customerName}`} tone="info" />
+          <Btn kind="ghost" small label="Show All Customers" onPress={() => router.setParams({ customer_id: undefined })} />
+        </View>
+      ) : null}
       <Chips options={chips} value={payment} onChange={setPayment} />
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       {t?.sales ? (
@@ -65,7 +83,7 @@ export default function SalesList() {
         </View>
       ) : null}
       <DataList rows={error ? [] : data} cols={cols} onPress={(r) => router.navigate(`/sales/${r.id}` as any)}
-        empty={from || to || payment !== 'all' ? 'No sales match these dates and filter.' : 'No sales yet.'} />
+        empty={from || to || payment !== 'all' || customer ? 'No sales match these dates and filter.' : 'No sales yet.'} />
     </Screen>
   );
 }

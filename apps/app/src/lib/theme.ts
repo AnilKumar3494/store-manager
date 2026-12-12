@@ -64,6 +64,8 @@ export const size = {
   statMin: 8.75, statBasis: 9.375, fieldBasis: 13.75, tabIndicator: 0.1875, multiline: 4.5,
   colMin: 5, cardMin: 16, photo: 7, detailName: 8, detailNameLong: 16,
   reportCard: 20, metricBasis: 4.25, meter: 0.375,
+  // tiles holding money (₹12,97,758.58) need more room than a quantity
+  statWideMin: 11.5, metricWideBasis: 6.5,
 };
 /** Chart sizes (rem). chartMin: narrowest chart card, so two sit side by side only when both have room. */
 export const chart = {
@@ -116,6 +118,7 @@ export const styles = StyleSheet.create({
   bannerLabel: { fontWeight: '600' },
   // stat
   stat: { flexGrow: 1, flexBasis: rem(size.statBasis), minWidth: rem(size.statMin) },
+  statWide: { flexBasis: rem(size.statWideMin), minWidth: rem(size.statWideMin) },
   statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md) },
   // chips
   chips: { gap: rem(space.sm) },
@@ -272,9 +275,14 @@ export const styles = StyleSheet.create({
     paddingVertical: rem(space.xs), paddingHorizontal: rem(space.sm),
   },
   metricStrong: { backgroundColor: colors.detail },
+  metricWide: { flexBasis: rem(size.metricWideBasis) },
+  // two figure tiles to a row (4 make 2 by 2, never 3 and 1)
+  metricPair: { flexBasis: '40%' },
   meter: { height: rem(size.meter), borderRadius: rem(size.meter) / 2, backgroundColor: colors.chip, overflow: 'hidden' },
   meterFill: { height: '100%', borderRadius: rem(size.meter) / 2, backgroundColor: colors.primary },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.xs) },
+  // a filter shown above a list (a badge saying what it is, a button to clear it)
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: rem(space.sm) },
   reportFoot: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingTop: rem(space.sm), gap: rem(space.xs) },
   // app shell
   shellWide: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },

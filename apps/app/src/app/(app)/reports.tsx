@@ -1,19 +1,20 @@
 import React, { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { DateRange } from '@/lib/form';
+import { SalesReports } from '@/lib/salesReports';
 import { colors, font, size, styles } from '@/lib/theme';
 import {
-  Badge, Banner, BatchName, BatchStatus, CardGrid, Chips, Meter, Metric, Screen, Stat, Tabs, Txt,
+  Badge, Banner, BatchName, BatchStatus, CardGrid, Chips, Meter, Metric, ReportCard, Screen, Stat, Tabs, Txt,
   errText, fmt, today, type Tone,
 } from '@/lib/ui';
 
-/** The two main tabs; ?tab=sales in the link opens Sales, anything else Production. */
+/** The two main tabs: Sales first and the default; ?tab=production in the link opens Production. */
 const TABS = [
-  { value: 'production', label: 'Production' },
   { value: 'sales', label: 'Sales' },
+  { value: 'production', label: 'Production' },
 ];
 
 const VIEWS = [
@@ -49,16 +50,6 @@ const bestOf = (rows: any[], key: string) => {
   const vals = rows.map((r) => r[key]).filter((v) => v != null).map(Number);
   return vals.length >= 2 ? Math.max(...vals) : null;
 };
-
-/** A report card: tappable when `onPress` is given. */
-function ReportCard({ onPress, children }: { onPress?: () => void; children: React.ReactNode }) {
-  return (
-    <Pressable onPress={onPress} disabled={!onPress}
-      style={({ pressed }) => [styles.card, styles.reportCard, pressed && styles.reportCardPressed]}>
-      {children}
-    </Pressable>
-  );
-}
 
 /** Names on one grey line, separated by dots; a missing one that matters is said in the caution colour. */
 function Meta({ parts }: { parts: (React.ReactNode | null | false)[] }) {
@@ -294,17 +285,19 @@ const NOTE: Record<string, string> = {
 };
 
 export default function Reports() {
+  // Sales opens first (the user, 2026-12-05); ?tab=production opens Production, ?tab=sales or none Sales
   const params = useLocalSearchParams<{ tab?: string }>();
-  const tab = params.tab === 'sales' ? 'sales' : 'production';
-  const setTab = (t: string) => router.setParams({ tab: t === 'sales' ? 'sales' : undefined });
+  const tab = params.tab === 'production' ? 'production' : 'sales';
+  const setTab = (t: string) => router.setParams({ tab: t === 'production' ? 'production' : undefined, view: undefined });
   const [view, setView] = useState('batches');
+  // one date range for both tabs; empty = everything
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const { data, error } = useQuery({
     queryKey: ['reports', view, from, to],
     queryFn: () => api<{ rows: any[]; totals: any }>(`/reports/${view}?from=${from}&to=${to}`),
     staleTime: 0,
-    enabled: tab === 'production', // the Sales tab fetches nothing
+    enabled: tab === 'production', // the Sales tab fetches its own
   });
   const rows = error ? [] : data?.rows;
   const render = (r: any) => {
@@ -315,11 +308,11 @@ export default function Reports() {
   };
   return (
     <Screen title="Reports" subtitle={tab === 'sales'
-      ? 'Production and sales reports.'
-      : 'Production and sales reports. Leave the dates empty to see everything. Empty draft batches are left out.'}>
+      ? 'Sales and production reports. Leave the dates empty to see everything.'
+      : 'Sales and production reports. Leave the dates empty to see everything. Empty draft batches are left out.'}>
       <Tabs options={TABS} value={tab} onChange={setTab} />
-      {tab === 'sales' ? <Txt muted>Sales reports will appear here once the Sales module is built.</Txt> : <>
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
+      {tab === 'sales' ? <SalesReports from={from} to={to} /> : <>
       <Chips options={VIEWS} value={view} onChange={setView} />
       <Txt muted size={font.sm}>{NOTE[view]}</Txt>
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
