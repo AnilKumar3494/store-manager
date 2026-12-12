@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ADJUST_KINDS, ADJUST_REASONS, MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { DraftBanner, useDraft } from '@/lib/drafts';
 import { BadFieldContext, FormFields, useBadField, useValues, type Choice, type FieldDef } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
 import { Banner, Btn, Card, Screen, Txt, errText, fmt, stockLevel, today, type StockLevel, type Tone } from '@/lib/ui';
@@ -24,10 +25,11 @@ export default function StockAdjust() {
   const params = useLocalSearchParams<{ item_key?: string; lot_id?: string }>();
   const qc = useQueryClient();
   const { data: stock } = useQuery({ queryKey: ['stock'], queryFn: () => api<any[]>('/stock'), staleTime: 0 });
-  const [v, set, setAll] = useValues<Record<string, any>>({
+  const [init] = useState<Record<string, any>>(() => ({
     group: groupOf(params.item_key), item_key: params.item_key ?? '', lot_id: params.lot_id ?? '',
     kind: 'damage', qty: '', date: today(), reason: '', note: '',
-  });
+  }));
+  const [v, set, setAll] = useValues<Record<string, any>>(init);
   const [error, setError] = useState('');
   const bad = useBadField(); // the field a refused save names turns red
   const [done, setDone] = useState<{ tone: 'ok' | 'info'; text: string } | null>(null);
@@ -46,6 +48,21 @@ export default function StockAdjust() {
     lotPicked.current = true;
     set('lot_id', firstLot(params.item_key ?? ''));
   }, [stock]);
+
+  // What is typed is kept until it is saved (lib/drafts): one draft for the form opened from the menu, one per item
+  // (and lot) it was opened for. The untouched form holds today's date, Damage and the lot picked by itself.
+  const [left, setLeft] = useState<Record<string, any> | null>(null); // the form as a save left it (item still picked)
+  const autoLot = !!params.item_key && !params.lot_id;
+  const autoBase = useRef<Record<string, any> | null>(null); // fixed once: a later stock reload must not move it
+  if (autoLot && stock && !autoBase.current) autoBase.current = { ...init, lot_id: firstLot(params.item_key!) };
+  const base = left ?? (!autoLot ? init : autoBase.current ?? undefined);
+  const query = [params.item_key && `item_key=${encodeURIComponent(params.item_key)}`, params.lot_id && `lot_id=${params.lot_id}`].filter(Boolean).join('&');
+  const draft = useDraft({
+    key: params.item_key ? `adjust:${params.item_key}${params.lot_id ? `:${params.lot_id}` : ''}` : 'adjust:new',
+    label: item?.name ? `Stock Adjustment · ${item.name}` : 'Stock Adjustment',
+    href: `/stock/adjust${query ? `?${query}` : ''}`, value: v, base,
+    apply: (x) => { lotPicked.current = true; setAll(x); },
+  });
 
   const change = (k: string, x: any) => {
     setShort(null);
@@ -111,7 +128,8 @@ export default function StockAdjust() {
         text: `Saved: ${MOVE_LABELS[res.row.move_type] ?? res.row.move_type}, ${name} ${signed(res.row.qty_delta)} ${unit}. `
           + `Stock is now ${fmt(res.balance, 3)} ${unit}.${res.override ? ' Saved below zero by your confirmation.' : ''}`,
       });
-      setAll((p) => ({ ...p, qty: '', reason: '', note: '' }));
+      const after = { ...v, qty: '', reason: '', note: '' };
+      draft.clear(); setLeft(after); setAll(after);
     },
     onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(e.data); else { setError(errText(e)); bad.show(e); } },
   });
@@ -120,6 +138,7 @@ export default function StockAdjust() {
   return (
     <Screen title="Damage / adjustment" subtitle="Writes one row to the stock ledger. Nothing is required."
       actions={<Btn label="Back" kind="ghost" onPress={() => router.navigate('/stock' as any)} />}>
+      <DraftBanner draft={draft} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {done ? <Banner tone={done.tone}>{done.text}</Banner> : null}
       {short ? (

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DEFAULT_GST_PCT, MASTER_GROUPS, MASTER_KINDS, PRODUCT_TYPES, rawKey } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { DraftBanner, DraftLinks, useDraft } from '@/lib/drafts';
 import { FormFields, useMasters, useValues, type FieldDef } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, Chips, DataList, Screen, Txt, errText, fmt, money, titleCase, type Col } from '@/lib/ui';
@@ -130,7 +131,8 @@ const materialCols = (products: any[] | undefined, stock: any[] | undefined): Co
 export default function Masters() {
   const qc = useQueryClient();
   // ?kind=discount opens that list (links from other screens, e.g. a sale's discount hint)
-  const param = useLocalSearchParams<{ kind?: string }>().kind;
+  // ?edit=<id> or ?edit=new opens that item's form (the links to unsaved entries)
+  const { kind: param, edit } = useLocalSearchParams<{ kind?: string; edit?: string }>();
   const known = (k?: string) => (MASTER_KINDS.some((m) => m.kind === k) ? k! : null);
   const [kind, setKind] = useState<string>(known(param) ?? 'material');
   useEffect(() => { const k = known(param); if (k) { setKind(k); setEditing(null); } }, [param]);
@@ -143,11 +145,30 @@ export default function Masters() {
   const fields: FieldDef[] = [{ key: 'name', label: 'Name' }, ...(extra[kind] ?? [])];
   const party = PARTY.includes(kind); // customers and suppliers: form in two sections, list shows phone and village / city
 
+  const formOf = (item: any) => ({ name: item.name ?? '', ...(item.data ?? {}) });
   const open = (item: any) => {
     setError('');
     setEditing(item);
-    setAll({ name: item.name ?? '', ...(item.data ?? {}) });
+    setAll(formOf(item));
   };
+  useEffect(() => {
+    if (!edit || !data) return;
+    const item = edit === 'new' ? {} : data.find((x) => String(x.id) === edit);
+    if (item) open(item);
+    router.setParams({ edit: undefined });
+  }, [edit, data]);
+
+  // What is typed is kept until it is saved (lib/drafts), one draft per item (and one per list for a new one).
+  // An item's base is how it stands in the list now, so a change made elsewhere since editing began is noticed.
+  const current = editing?.id ? data?.find((x) => x.id === editing.id) ?? editing : editing;
+  const draft = useDraft({
+    key: editing ? `master:${kind}:${editing.id ?? 'new'}` : null, check: !!editing?.id,
+    label: editing?.id ? `${single}: ${current?.name ?? `#${editing.id}`}` : `New ${single}`,
+    href: `/masters?kind=${kind}&edit=${editing?.id ?? 'new'}`,
+    value: v, base: current ? formOf(current) : undefined,
+    apply: (x) => setAll(x),
+    onDiscard: () => setEditing(null),
+  });
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['masters'] });
   const save = useMutation({
@@ -157,7 +178,7 @@ export default function Masters() {
         ? api(`/masters/${editing.id}`, { method: 'PUT', body: { name, data: { ...editing.data, ...data } } })
         : api('/masters', { body: { kind, name, data } });
     },
-    onSuccess: () => { refresh(); setEditing(null); },
+    onSuccess: () => { draft.clear(); refresh(); setEditing(null); },
     onError: (e) => setError(errText(e)),
   });
   const toggle = useMutation({
@@ -194,10 +215,12 @@ export default function Masters() {
 
       {loadError ? <Banner tone="bad">{errText(loadError)}</Banner> : null}
       {error && !editing ? <Banner tone="bad">{error}</Banner> : null}
+      {!editing ? <DraftLinks prefixes={[`master:${kind}:`]} /> : null}
 
       {editing ? (
         <Card style={styles.formCard}>
           <Txt bold>{titleCase(editing.id ? `Edit ${single}` : `New ${single}`)}</Txt>
+          <DraftBanner draft={draft} />
           {error ? <Banner tone="bad">{error}</Banner> : null}
           {party ? (
             <>
@@ -209,7 +232,7 @@ export default function Masters() {
           ) : <FormFields fields={fields} values={v} onChange={set} />}
           <View style={styles.screenActions}>
             <Btn label="Save" loading={save.isPending} onPress={() => { setError(''); save.mutate(); }} />
-            <Btn label="Cancel" kind="ghost" onPress={() => setEditing(null)} />
+            <Btn label="Cancel" kind="ghost" onPress={draft.discard} />
           </View>
         </Card>
       ) : null}

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { DraftBanner, hasDraft, useDraft } from '@/lib/drafts';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { ProductionForm, batchBody, productionValues } from '@/lib/productionForm';
 import { colors, font, styles } from '@/lib/theme';
@@ -67,13 +68,19 @@ export default function ProductionDetail() {
   const [error, setError] = useState('');
   const bad = useBadField(); // the field a refused save names turns red
   const [saved, setSaved] = useState(false);
-  useEffect(() => { if (data) { setAll(productionValues(data)); setFiles(data.files ?? []); } }, [data]);
+  // the form follows the saved batch, except while it holds unsaved changes (kept by lib/drafts until saved)
+  useEffect(() => { if (data) { if (!hasDraft(`batch:${id}`)) setAll(productionValues(data)); setFiles(data.files ?? []); } }, [data]);
+  const base = useMemo(() => (data ? productionValues(data) : undefined), [data]);
+  const draft = useDraft({
+    key: `batch:${id}`, check: true, href: `/production/${id}`, value: v, base, apply: (x) => setAll(productionValues(x)),
+    label: data ? `${data.batch_name ?? data.batch_no ?? `Batch #${data.id}`}${data.ganuga_name ? ` · ${data.ganuga_name}` : ''}` : `Batch #${id}`,
+  });
 
   const [short, setShort] = useState(''); // set when a save was refused because stock would go below zero
 
   const save = useMutation({
     mutationFn: (override: boolean) => api(`/production/${id}`, { method: 'PUT', body: { ...batchBody(v, data), override } }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['production'] }); qc.invalidateQueries({ queryKey: ['stock'] }); setSaved(true); },
+    onSuccess: () => { draft.clear(); qc.invalidateQueries({ queryKey: ['production'] }); qc.invalidateQueries({ queryKey: ['stock'] }); setSaved(true); },
     onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(errText(e)); else { setError(errText(e)); bad.show(e); } },
   });
   const submit = (override: boolean) => { setError(''); bad.clear(); setShort(''); setSaved(false); save.mutate(override); };
@@ -94,6 +101,7 @@ export default function ProductionDetail() {
         <Badge label={data.lot_no ? `From ${data.lot_name ?? data.lot_no}` : 'No lot linked'} tone="neutral" />
       </View>
 
+      <DraftBanner draft={draft} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {saved && !error ? <Banner tone="ok">Saved.</Banner> : null}
       {short ? (

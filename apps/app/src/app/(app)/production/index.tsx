@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { BATCH_STATUSES, yieldPct } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { DraftLinks } from '@/lib/drafts';
 import { DateRange } from '@/lib/form';
 import { duration } from '@/lib/productionForm';
 import { colors, styles } from '@/lib/theme';
@@ -76,6 +77,7 @@ export default function ProductionList() {
   return (
     <Screen title="Production" subtitle="Ganuga batches. Input leaves raw stock; oil and oil cake enter finished goods."
       actions={<Btn label="+ New batch" onPress={() => router.navigate('/production/new' as any)} />}>
+      <DraftLinks prefixes={['batch:']} />
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
       <Chips options={chips} value={status} onChange={pick} />
       {status === 'open' ? <Txt muted>Open batches of every day are shown, whatever the dates above.</Txt> : null}

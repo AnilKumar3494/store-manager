@@ -1,12 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MOVE_LABELS, REVIEW_STATUSES, balanceDue } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
+import { DraftBanner, useDraft } from '@/lib/drafts';
 import { InvoiceActions } from '@/lib/invoice';
-import { ChangeSummary, SalesForm, saleBody, saleLines, saleValues, type SaleLine } from '@/lib/salesForm';
+import { ChangeSummary, SalesForm, newLine, saleBody, saleLines, saleValues, type SaleLine } from '@/lib/salesForm';
 import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, DataList, GoTo, Input, Screen, Txt, dateTime, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
 
@@ -51,6 +52,20 @@ export default function SaleDetail() {
   const finalize = useRef(false); // the save in flight also finalises the sale
   // the form follows the saved sale, except while it holds unsaved changes (recording a payment reloads the sale)
   useEffect(() => { if (data && !dirty) { setAll(saleValues(data)); setLines(saleLines(data)); } }, [data]);
+  // unsaved changes are kept (lib/drafts) until saved, finalised or sent for review; base = the sale as the server sent it
+  const base = useMemo(() => (data ? { ...saleBody(saleValues(data), saleLines(data)), reason: '' } : undefined), [data]);
+  const draft = useDraft({
+    key: `sale:${id}`, check: true, href: `/sales/${id}`,
+    label: data ? `${data.invoice_no ?? `Sale #${data.id}`}${data.customer_name ? ` · ${data.customer_name}` : ''}` : `Sale #${id}`,
+    value: { ...saleBody(v, lines), reason }, base,
+    apply: ({ lines: ll, reason: r, ...head }) => {
+      setAll(saleValues(head));
+      setLines(ll?.length ? ll.map((l: any) => ({ ...newLine(), ...l })) : saleLines());
+      setReason(r ?? '');
+      setDirty(true); // a payment reloading the sale must not wipe it
+    },
+    onDiscard: () => setDirty(false),
+  });
   // changes to this sale sent for review, newest first
   const { data: reviews } = useQuery({
     queryKey: ['reviews', 'sales', id], queryFn: () => api<any>(`/reviews?entity=sales&entity_id=${id}`),
@@ -58,7 +73,7 @@ export default function SaleDetail() {
 
   const save = useMutation({
     mutationFn: (override: boolean) => api(`/sales/${id}`, { method: 'PUT', body: { ...saleBody(v, lines), override, finalize: finalize.current } }),
-    onSuccess: () => { setDirty(false); qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['stock'] }); setSaved(true); setFinalizing(false); },
+    onSuccess: () => { draft.clear(); setDirty(false); qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['stock'] }); setSaved(true); setFinalizing(false); },
     onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(errText(e)); else { setError(errText(e)); bad.show(e); } },
   });
   const submit = (override: boolean, fin = finalize.current) => {
@@ -68,7 +83,7 @@ export default function SaleDetail() {
   const review = useMutation({
     mutationFn: (override: boolean) => api(`/sales/${id}/review`, { body: { ...saleBody(v, lines), override, reason } }),
     onSuccess: () => {
-      setDirty(false); qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['reviews'] });
+      draft.clear(); setDirty(false); qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['reviews'] });
       setSent(true); setReason('');
     },
     onError: (e: any) => { setError(errText(e)); bad.show(e); },
@@ -112,6 +127,7 @@ export default function SaleDetail() {
             <GoTo href="/approvals">Open Approvals</GoTo></Txt>
         </Banner>
       ) : null}
+      <DraftBanner draft={draft} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {saved && !error ? <Banner tone="ok">{final ? 'Saved and finalised. From now on a change goes to an admin for review.' : 'Saved.'}</Banner> : null}
       {sent && !error ? <Banner tone="ok">Sent for review. The sale stays as it is until an admin approves the change.</Banner> : null}

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { DraftBanner, hasDraft, useDraft } from '@/lib/drafts';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { IntakeForm, intakeValues } from '@/lib/intakeForm';
 import { colors, styles } from '@/lib/theme';
@@ -28,13 +29,19 @@ export default function IntakeDetail() {
   const bad = useBadField(); // the field a refused save names turns red
   const [saved, setSaved] = useState(false);
   const [notice, setNotice] = useState('');
-  useEffect(() => { if (data) { setAll(intakeValues(data)); setFiles(data.files ?? []); } }, [data]);
+  // the form follows the saved entry, except while it holds unsaved changes (kept by lib/drafts until saved)
+  useEffect(() => { if (data) { if (!hasDraft(`intake:${id}`)) setAll(intakeValues(data)); setFiles(data.files ?? []); } }, [data]);
+  const base = useMemo(() => (data ? intakeValues(data) : undefined), [data]);
+  const draft = useDraft({
+    key: `intake:${id}`, check: true, href: `/intake/${id}`, value: v, base, apply: (x) => setAll(intakeValues(x)),
+    label: data ? data.lot_name ?? data.lot_no ?? `Intake #${data.id}` : `Intake #${id}`,
+  });
 
   const [short, setShort] = useState(''); // set when a save was refused because stock would go below zero
 
   const save = useMutation({
     mutationFn: (override: boolean) => api(`/intake/${id}`, { method: 'PUT', body: { ...v, override } }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['intake'] }); setSaved(true); },
+    onSuccess: () => { draft.clear(); qc.invalidateQueries({ queryKey: ['intake'] }); setSaved(true); },
     onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(errText(e)); else { setError(errText(e)); bad.show(e); } },
   });
   const submit = (override: boolean) => { setError(''); bad.clear(); setShort(''); setSaved(false); setNotice(''); save.mutate(override); };
@@ -53,6 +60,7 @@ export default function IntakeDetail() {
         <Badge label={data.posted ? 'In stock' : 'Not in stock'} tone={data.posted ? 'ok' : 'neutral'} />
       </View>
 
+      <DraftBanner draft={draft} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {saved && !error ? <Banner tone="ok">Saved.</Banner> : null}
       {short ? (

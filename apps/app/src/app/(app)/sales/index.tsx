@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { PAYMENT_STATUSES, balanceDue } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { DraftLinks } from '@/lib/drafts';
 import { DateRange, useMasters } from '@/lib/form';
 import { font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Chips, DataList, Screen, Stat, Txt, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
@@ -64,6 +65,7 @@ export default function SalesList() {
   return (
     <Screen title="Sales" subtitle="What was sold to whom. Saving a sale takes it out of finished goods stock."
       actions={<Btn label="+ New sale" onPress={() => router.navigate('/sales/new' as any)} />}>
+      <DraftLinks prefixes={['sale:', 'sale-payment:']} />
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
       {customer ? (
         <View style={styles.filterRow}>

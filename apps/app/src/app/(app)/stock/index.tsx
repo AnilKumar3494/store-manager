@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { DraftLinks } from '@/lib/drafts';
 import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Chips, DataList, Screen, Txt, errText, fmt, withLink, type Col } from '@/lib/ui';
 
@@ -121,6 +122,7 @@ export default function Stock() {
   return (
     <Screen title="Stock" subtitle="Closing stock = the sum of every movement of the item. Tap an item to see what it is made up of."
       actions={<Btn label="Damage / adjustment" onPress={() => router.navigate('/stock/adjust' as any)} />}>
+      <DraftLinks prefixes={['adjust:']} />
       <Chips options={FILTERS} value={filter} onChange={setFilter} />
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       <DataList rows={error ? [] : rows} cols={cols}

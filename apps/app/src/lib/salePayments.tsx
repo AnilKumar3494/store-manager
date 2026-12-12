@@ -9,6 +9,7 @@ import { View } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { PAYMENT_MODES, paymentState } from '@oilstore/shared';
 import { api } from './api';
+import { DraftBanner, useDraft } from './drafts';
 import { BadFieldContext, FormFields, useBadField, type FieldDef } from './form';
 import { colors, styles } from './theme';
 import { Badge, Banner, Btn, DataList, Txt, errText, money, statusTone, today, type Col } from './ui';
@@ -88,6 +89,15 @@ export function SalePayments({ sale, defaultMode }: { sale: any; defaultMode?: s
   const qc = useQueryClient();
   const payments: any[] = sale.payments ?? [];
   const [form, setForm] = useState<Record<string, any> | null>(null); // the payment being recorded, null = closed
+  const [opened, setOpened] = useState<Record<string, any> | null>(null); // what it was opened with (date, type, amount)
+  // a payment typed but not saved is kept (lib/drafts) and the form opens with it again
+  const draft = useDraft<Record<string, any> | null>({
+    key: `sale-payment:${sale.id}`, href: `/sales/${sale.id}`,
+    label: `Payment for ${sale.invoice_no ?? `Sale #${sale.id}`}`,
+    value: form, base: opened,
+    apply: (v, b) => { setForm(v); setOpened(v ? b : null); },
+    onDiscard: () => { setForm(null); setOpened(null); },
+  });
   const [removing, setRemoving] = useState<number | null>(null); // asking to confirm a removal
   const [done, setDone] = useState('');
   const [error, setError] = useState('');
@@ -96,12 +106,13 @@ export function SalePayments({ sale, defaultMode }: { sale: any; defaultMode?: s
   const refresh = () => { qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['reports'] }); };
   const open = (amount: any = '') => {
     setDone(''); setError(''); bad.clear();
-    setForm({ paid_on: today(), amount, mode: defaultMode ?? '', note: '' });
+    const f = { paid_on: today(), amount, mode: defaultMode ?? '', note: '' };
+    setForm(f); setOpened(f);
   };
 
   const save = useMutation({
     mutationFn: () => api<any>(`/sales/${sale.id}/payments`, { body: form }),
-    onSuccess: (r) => { refresh(); setForm(null); setDone(r?.saved === false ? r.message : 'Payment saved.'); },
+    onSuccess: (r) => { draft.clear(); refresh(); setForm(null); setOpened(null); setDone(r?.saved === false ? r.message : 'Payment saved.'); },
     onError: (e: any) => { setError(errText(e)); bad.show(e); },
   });
   const remove = useMutation({
@@ -128,6 +139,7 @@ export function SalePayments({ sale, defaultMode }: { sale: any; defaultMode?: s
       <Txt muted>Each payment is saved as soon as it is recorded, on a final sale too: no Save Changes needed.</Txt>
       {payments.length ? <DataList rows={payments} cols={cols} /> : <Txt muted>No payment recorded yet.</Txt>}
       <PaidLine total={sale.total_value} payments={payments} />
+      <DraftBanner draft={draft} />
       {done && !error ? <Banner tone="ok">{done}</Banner> : null}
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {form ? (
@@ -138,7 +150,7 @@ export function SalePayments({ sale, defaultMode }: { sale: any; defaultMode?: s
           </BadFieldContext.Provider>
           <View style={styles.screenActions}>
             <Btn small label="Save Payment" loading={save.isPending} onPress={() => { setError(''); bad.clear(); save.mutate(); }} />
-            <Btn small kind="ghost" label="Cancel" onPress={() => { setForm(null); setError(''); bad.clear(); }} />
+            <Btn small kind="ghost" label="Cancel" onPress={() => { draft.discard(); setError(''); bad.clear(); }} />
           </View>
         </View>
       ) : (
