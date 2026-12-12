@@ -22,7 +22,7 @@ const NOT_PAID = `(CASE WHEN s.payment_status = 'Paid' THEN 0
                        ELSE COALESCE(s.total_value, 0) END)`;
 
 /** Every sale of the period with its money, what is paid and owed, and its litres / kg. Newest first. */
-const salesOf = async (q: any) => (await pool.query(
+export const salesOf = async (q: any) => (await pool.query(
   `SELECT s.id, s.invoice_no, to_char(${DAY}, 'YYYY-MM-DD') AS day, s.customer_id, c.name AS customer_name,
           s.channel, s.payment_status, s.payment_mode, s.subtotal, s.discount_total, s.gst_total, s.round_off,
           s.extra_discount, s.total_value, s.amount_paid, s.finalized_at,
@@ -35,7 +35,7 @@ const salesOf = async (q: any) => (await pool.query(
     ORDER BY ${DAY} DESC, s.id DESC`, args(q))).rows;
 
 /** Every line of the period's sales, with its product and what it needs of its sale. */
-const linesOf = async (q: any) => (await pool.query(
+export const linesOf = async (q: any) => (await pool.query(
   `SELECT sl.id, sl.sale_id, sl.product_id, p.name AS product_name, p.data->>'unit' AS unit, p.data->>'product_type' AS product_type,
           sl.packaging_size, sl.qty, sl.rate, sl.discount, sl.extra_share, sl.taxable, sl.gst_pct, sl.gst_amount, sl.amount,
           s.customer_id, s.channel
@@ -47,16 +47,16 @@ const num = (v: any) => (v == null || v === '' ? null : Number(v));
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 /** Sum of a column (money: to paise; qty: 3 places). Null when no row has a value, so "-" can be shown. */
-const add = (rows: any[], key: string, places: 2 | 3 = 2) => {
+export const add = (rows: any[], key: string, places: 2 | 3 = 2) => {
   const vals = rows.map((r) => num(r[key])).filter((v): v is number => v != null);
   return vals.length ? (places === 2 ? r2 : r3)(vals.reduce((a, b) => a + b, 0)) : null;
 };
 /** The same, but 0 when nothing (for money figures that are always shown). */
-const add0 = (rows: any[], key: string) => add(rows, key) ?? 0;
+export const add0 = (rows: any[], key: string) => add(rows, key) ?? 0;
 const pctOf = (part: any, whole: any) => (num(whole) ? Math.round((Number(part ?? 0) / Number(whole)) * 1000) / 10 : null);
 const distinct = (rows: any[], key: string) => new Set(rows.map((r) => r[key]).filter((v) => v != null)).size;
 /** Group rows by a key (null kept as its own group). */
-function groupBy<T>(rows: T[], keyOf: (r: T) => any) {
+export function groupBy<T>(rows: T[], keyOf: (r: T) => any) {
   const m = new Map<any, T[]>();
   for (const r of rows) { const k = keyOf(r) ?? null; m.set(k, [...(m.get(k) ?? []), r]); }
   return m;
@@ -71,6 +71,22 @@ const perUnit = (lines: any[]) => ({
 const productQty = (lines: any[]) => [...groupBy(lines.filter((l) => num(l.qty)), (l) => l.product_id)].map(([id, ls]) => ({
   id, name: ls[0].product_name ?? null, unit: ls[0].unit ?? null, qty: add(ls, 'qty', 3),
 })).sort((a, b) => (b.qty ?? 0) - (a.qty ?? 0));
+
+/**
+ * The money received per payment type: the payments (not removed) recorded against the period's sales, whatever day
+ * they were paid, in the order Cash, Card, UPI, other types, no type. Reports > Payments and the Dashboard use it.
+ */
+export const receivedByMode = async (q: any) => {
+  const received = (await pool.query(
+    `SELECT sp.mode AS value, count(DISTINCT sp.sale_id)::int AS sales, count(*)::int AS payments, COALESCE(SUM(sp.amount), 0) AS paid
+       FROM sale_payments sp JOIN sales s ON s.id = sp.sale_id
+      WHERE sp.removed_at IS NULL AND sp.amount IS NOT NULL AND ${WHERE}
+      GROUP BY sp.mode`, args(q))).rows;
+  const MODE_ORDER = ['Cash', 'Card', 'UPI'];
+  const at = (v: any) => (v == null ? 99 : MODE_ORDER.indexOf(v) < 0 ? 98 : MODE_ORDER.indexOf(v));
+  return received.map((r) => ({ value: r.value as string | null, sales: r.sales as number, payments: r.payments as number, paid: num(r.paid) ?? 0 }))
+    .sort((a, b) => at(a.value) - at(b.value));
+};
 
 const AGEING = [
   { label: '0–30 days', from: 0, to: 30 },
@@ -192,15 +208,7 @@ export function salesReportRoutes(app: FastifyInstance) {
   // removed, recorded against the period's sales, whatever day they were paid), the age buckets.
   app.get('/reports/sales/payments', async (req) => {
     const sales = await salesOf(req.query);
-    const received = (await pool.query(
-      `SELECT sp.mode AS value, count(DISTINCT sp.sale_id)::int AS sales, count(*)::int AS payments, COALESCE(SUM(sp.amount), 0) AS paid
-         FROM sale_payments sp JOIN sales s ON s.id = sp.sale_id
-        WHERE sp.removed_at IS NULL AND sp.amount IS NOT NULL AND ${WHERE}
-        GROUP BY sp.mode`, args(req.query))).rows;
-    const MODE_ORDER = ['Cash', 'Card', 'UPI'];
-    const byMode = received.map((r) => ({ value: r.value, sales: r.sales, payments: r.payments, paid: num(r.paid) ?? 0 }))
-      .sort((a, b) => (a.value == null ? 99 : MODE_ORDER.indexOf(a.value) < 0 ? 98 : MODE_ORDER.indexOf(a.value))
-                    - (b.value == null ? 99 : MODE_ORDER.indexOf(b.value) < 0 ? 98 : MODE_ORDER.indexOf(b.value)));
+    const byMode = await receivedByMode(req.query);
     const rows = sales.filter((s) => Number(s.not_paid) > 0).reverse().map((s) => ({
       id: s.id, invoice_no: s.invoice_no, day: s.day, customer_id: s.customer_id, customer_name: s.customer_name,
       payment_status: s.payment_status, payment_mode: s.payment_mode, channel: s.channel,

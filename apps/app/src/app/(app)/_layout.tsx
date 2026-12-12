@@ -34,7 +34,7 @@ export default function AppShell() {
       <View style={styles.shellWide}>
         <View style={[styles.sidebar, tablet && styles.sidebarSlim]}>
           <Txt size={font.lg} bold color={colors.white}>Oil Store</Txt>
-          <Txt size={font.xs} color={colors.sidebarMuted} style={styles.sidebarSub}>Store Manager</Txt>
+          <Txt size={font.xs} color={colors.sidebarMuted} style={styles.sidebarSub}>Store Admin</Txt>
           {NAV.map((n) => (
             <Pressable key={n.href} onPress={() => router.navigate(n.href as any)}
               style={[styles.sidebarItem, isActive(path, n.href) && styles.sidebarItemActive]}>

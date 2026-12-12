@@ -1,12 +1,15 @@
-// Dashboard figures for the production charts. Read only: everything comes from the batches table and nothing is written.
-// GET /dashboard/production?from=YYYY-MM-DD&to=YYYY-MM-DD (both optional; anything that is not a date = no limit).
-// Same day rule as production (DAY). Draft batches (nothing entered) are left out, as in Reports.
-// Quantities are summed as entered on the batches, whether or not they are in stock.
-// Names come from master data; a missing one is null (the app shows "Not set"). No row limit.
+// Dashboard figures for the charts. Read only: nothing is written. Both routes take ?from=YYYY-MM-DD&to=YYYY-MM-DD
+// (both optional; anything that is not a date = no limit). Names come from master data; a missing one is null
+// (the app shows "Not set"). No row limit.
+// GET /dashboard/production: from the batches table, same day rule as production (DAY). Draft batches (nothing
+// entered) are left out, as in Reports. Quantities are summed as entered on the batches, whether or not in stock.
+// GET /dashboard/sales: from sales / sale_lines / sale_payments as the server stored them, through the same queries
+// as the sales reports (salesReports.ts), so its figures match /sales/summary and /reports/sales/overview.
 import type { FastifyInstance } from 'fastify';
 import { yieldPct } from '@oilstore/shared';
 import { pool } from './db.js';
 import { BATCH_STATUS, DAY } from './production.js';
+import { add, add0, groupBy, linesOf, receivedByMode, salesOf } from './salesReports.js';
 
 const PERIOD = `($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2) AND ${BATCH_STATUS} <> 'draft'`;
 
@@ -25,7 +28,51 @@ const shareOf = (idCol: string, value: string, args: any[]) => pool.query(
 
 const HOURS = `(NULLIF(b.total_minutes, 0) / 60.0)`;
 
+/** Every day from a to z (YYYY-MM-DD), both included. */
+function daysBetween(a: string, z: string) {
+  const out: string[] = [];
+  for (let d = new Date(`${a}T00:00:00Z`); d <= new Date(`${z}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10));
+  return out;
+}
+/** Groups biggest value first (ties: by name, Not set last). */
+const biggest = <T extends { value: number; name: string | null }>(rows: T[]) =>
+  rows.sort((a, b) => b.value - a.value || String(a.name ?? '~').localeCompare(String(b.name ?? '~')));
+
 export function dashboardRoutes(app: FastifyInstance) {
+  // Sales: totals (as /sales/summary: not paid = Paid 0, Partial its balance never below 0, else the whole total;
+  // paid = total - not paid), per day (value and sales; every day of the period, or from the first / to the last sale
+  // when a side is open; empty days are zeros; none when the period has no sale), and shares, each { id, name, value,
+  // ... } biggest first: products (the lines' amount with GST, so they add up to the total value minus the round-off),
+  // customers and channels (each sale's total value), modes (the money received per payment type, from the payments
+  // not removed; as Reports > Payments). A change waiting for review counts once approved. Litres and kg stay apart.
+  app.get('/dashboard/sales', async (req) => {
+    const [from, to] = period(req.query);
+    const q = { from, to }; // every sale, final or not
+    const [sales, lines, received] = await Promise.all([salesOf(q), linesOf(q), receivedByMode(q)]);
+    const totals = {
+      sales: sales.length, total_value: add0(sales, 'total_value'), paid: add0(sales, 'paid'), not_paid: add0(sales, 'not_paid'),
+      gst_total: add0(sales, 'gst_total'), round_off: add0(sales, 'round_off'), litres: add(sales, 'litres', 3), kg: add(sales, 'kg', 3),
+      received: add0(received, 'paid'),
+    };
+    const byDay = groupBy(sales, (s) => s.day);
+    const known = [...byDay.keys()].sort();
+    const days = !sales.length ? [] : daysBetween(from ?? known[0], to ?? known[known.length - 1]).map((day) => {
+      const ss = byDay.get(day) ?? [];
+      return { day, value: add0(ss, 'total_value'), sales: ss.length };
+    });
+    const products = biggest([...groupBy(lines, (l) => l.product_id)].map(([id, ls]) => ({
+      id, name: ls[0].product_name ?? null, value: add0(ls, 'amount'), unit: ls[0].unit ?? null, qty: add(ls, 'qty', 3),
+      sales: new Set(ls.map((l) => l.sale_id)).size,
+    })));
+    const share = (key: string, name: (ss: any[]) => string | null) => biggest([...groupBy(sales, (s) => s[key])].map(([id, ss]) => ({
+      id, name: name(ss), value: add0(ss, 'total_value'), sales: ss.length,
+    })));
+    const customers = share('customer_id', (ss) => ss[0].customer_name ?? null);
+    const channels = share('channel', (ss) => ss[0].channel ?? null);
+    const modes = biggest(received.map((r) => ({ id: r.value, name: r.value, value: r.paid, sales: r.sales, payments: r.payments })));
+    return { totals, days, products, customers, channels, modes };
+  });
+
   app.get('/dashboard/production', async (req) => {
     const args = period(req.query);
     const t = (await pool.query(

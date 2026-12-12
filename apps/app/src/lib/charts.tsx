@@ -52,6 +52,12 @@ function useWidth() {
   return [w, (e: LayoutChangeEvent) => setW(Math.round(e.nativeEvent.layout.width))] as const;
 }
 
+/** Money on an axis, short so it fits: ₹0, ₹500, ₹25k, ₹2.5L, ₹1.2Cr (Indian lakh / crore). */
+const axisMoney = (v: number) => {
+  const short = (n: number, d: number, u: string) => `₹${fmt(n / d, n / d < 10 && n % d ? 1 : 0)}${u}`;
+  return v >= 1e7 ? short(v, 1e7, 'Cr') : v >= 1e5 ? short(v, 1e5, 'L') : v >= 1e3 ? short(v, 1e3, 'k') : `₹${fmt(v, 0)}`;
+};
+
 /** Round axis top: 1, 2, 2.5 or 5 times a power of ten, at or above the largest value. */
 function niceMax(v: number) {
   if (!(v > 0)) return 1;
@@ -96,7 +102,9 @@ function Pie({ items, picked, onPick }: { items: ReturnType<typeof prepare>; pic
 }
 
 // ---------- axes shared by bar and line ----------
-function Axes({ w, h, max, xLabels }: { w: number; h: number; max: number; xLabels?: { x: number; label: string }[] }) {
+function Axes({ w, h, max, xLabels, tickFmt = (v) => fmt(v, 1) }: {
+  w: number; h: number; max: number; xLabels?: { x: number; label: string }[]; tickFmt?: (v: number) => string;
+}) {
   const [left, top, bottom] = [rem(chart.axisLeft), rem(chart.padTop), h - rem(chart.axisBottom)];
   const tick = rem(chart.tick);
   return (
@@ -107,7 +115,7 @@ function Axes({ w, h, max, xLabels }: { w: number; h: number; max: number; xLabe
           <G key={f}>
             <Line x1={left} x2={w - rem(chart.padRight)} y1={y} y2={y} stroke={f === 0 ? chartColors.axis : chartColors.grid} strokeWidth={1} />
             <SvgText x={left - rem(chart.dotOn)} y={y + tick / 3} fontSize={tick} fontFamily={chartFont} fill={colors.muted} textAnchor="end">
-              {fmt(max * f, 1)}
+              {tickFmt(max * f)}
             </SvgText>
           </G>
         );
@@ -126,9 +134,9 @@ function Axes({ w, h, max, xLabels }: { w: number; h: number; max: number; xLabe
  * Bars standing on the baseline with rounded tops. groups[g][s] = value of series s in group g.
  * Colour per series (fills[s]), or with byGroup per group (fills[g]: a share chart, one bar per item).
  */
-function Bars({ w, groups, fills, byGroup, picked, onPick, xLabels }: {
+function Bars({ w, groups, fills, byGroup, picked, onPick, xLabels, tickFmt }: {
   w: number; groups: number[][]; fills: string[]; byGroup?: boolean; picked: number | null; onPick: (g: number | null) => void;
-  xLabels?: { at: number; label: string }[];
+  xLabels?: { at: number; label: string }[]; tickFmt?: (v: number) => string;
 }) {
   const h = rem(chart.height);
   const [left, top, bottom, right] = [rem(chart.axisLeft), rem(chart.padTop), h - rem(chart.axisBottom), w - rem(chart.padRight)];
@@ -142,7 +150,7 @@ function Bars({ w, groups, fills, byGroup, picked, onPick, xLabels }: {
   return (
     <Pressable onPress={(e) => onPick(slotAt(tapAt(e).x, left, slot, groups.length))}>
     <Svg width={w} height={h} style={styles.chartSvg}>
-      <Axes w={w} h={h} max={max} xLabels={xLabels?.map((l) => ({ x: left + slot * (l.at + 0.5), label: l.label }))} />
+      <Axes w={w} h={h} max={max} tickFmt={tickFmt} xLabels={xLabels?.map((l) => ({ x: left + slot * (l.at + 0.5), label: l.label }))} />
       {groups.map((vals, g) => (
         <G key={g} opacity={picked == null || picked === g ? 1 : 0.45}>
           {vals.map((v, s) => {
@@ -164,8 +172,9 @@ function Bars({ w, groups, fills, byGroup, picked, onPick, xLabels }: {
 }
 
 /** One line per series over the x labels, a dot on each point; tapping near a point picks that x. */
-function Lines({ w, series, picked, onPick, xLabels }: {
+function Lines({ w, series, picked, onPick, xLabels, tickFmt }: {
   w: number; series: Series[]; picked: number | null; onPick: (i: number | null) => void; xLabels: { at: number; label: string }[];
+  tickFmt?: (v: number) => string;
 }) {
   const h = rem(chart.height);
   const [left, top, bottom, right] = [rem(chart.axisLeft), rem(chart.padTop), h - rem(chart.axisBottom), w - rem(chart.padRight)];
@@ -178,7 +187,7 @@ function Lines({ w, series, picked, onPick, xLabels }: {
   return (
     <Pressable onPress={(e) => onPick(slotAt(tapAt(e).x, left, step, n))}>
     <Svg width={w} height={h} style={styles.chartSvg}>
-      <Axes w={w} h={h} max={max} xLabels={xLabels.map((l) => ({ x: xAt(l.at), label: l.label }))} />
+      <Axes w={w} h={h} max={max} tickFmt={tickFmt} xLabels={xLabels.map((l) => ({ x: xAt(l.at), label: l.label }))} />
       {picked != null ? <Line x1={xAt(picked)} x2={xAt(picked)} y1={top} y2={bottom} stroke={chartColors.axis} strokeWidth={1} /> : null}
       {series.map((s, si) => (
         <G key={si}>
@@ -237,9 +246,12 @@ function Head({ title, kinds, kind, setKind }: { title: string; kinds: ChartKind
  * A share chart: how a total splits between items (oil per product, input per material...).
  * Pie by default, Bar on the switch. The legend gives every item its name, value and share of the total.
  */
-export function ShareChart({ title, items, unit, digits = 3, empty = 'No batches in this period.' }: {
-  title: string; items: Share[]; unit: string; digits?: number; empty?: string;
+export function ShareChart({ title, items, unit = '', digits = 3, empty = 'No batches in this period.', format, note }: {
+  title: string; items: Share[]; unit?: string; digits?: number; empty?: string;
+  format?: (v: number) => string; // the value as shown (e.g. money); default: the number with its unit
+  note?: React.ReactNode; // a grey line under the legend
 }) {
+  const show = format ?? ((v: number) => `${fmt(v, digits)} ${unit}`.trim());
   const [kind, setKind] = useState<ChartKind>('pie');
   const [picked, setPicked] = useState<number | null>(null);
   const [w, onLayout] = useWidth();
@@ -254,15 +266,16 @@ export function ShareChart({ title, items, unit, digits = 3, empty = 'No batches
         <View style={styles.chartBox} onLayout={onLayout}>
           {kind === 'pie' ? <Pie items={data} picked={picked} onPick={pick} />
             : w > 0 ? <Bars w={w} groups={data.map((x) => [x.value])} byGroup picked={picked} onPick={pick}
-              fills={data.map((x, i) => color(i, x.others))} /> : null}
+              fills={data.map((x, i) => color(i, x.others))} tickFmt={format ? axisMoney : undefined} /> : null}
         </View>
         <View style={styles.legend}>
           {data.map((x, i) => (
-            <LegendLine key={i} fill={color(i, x.others)} name={x.label} value={`${fmt(x.value, digits)} ${unit}`}
+            <LegendLine key={i} fill={color(i, x.others)} name={x.label} value={show(x.value)}
               share={pctOf(x.value)} on={picked === i} onPress={() => pick(i)} />
           ))}
-          {data.length > 1 ? <LegendLine fill="transparent" name="Total" value={`${fmt(total, digits)} ${unit}`} /> : null}
+          {data.length > 1 ? <LegendLine fill="transparent" name="Total" value={show(total)} /> : null}
         </View>
+        {note ? <Txt muted size={font.sm}>{note}</Txt> : null}
       </>}
     </Card>
   );
@@ -278,9 +291,12 @@ const shortDay = (ymd: string) => {
  * days = 'YYYY-MM-DD' for each point. The legend gives each series its total over the period,
  * or its value on the day picked.
  */
-export function TrendChart({ title, days, series, digits = 3, empty = 'No batches in this period.' }: {
+export function TrendChart({ title, days, series, digits = 3, empty = 'No batches in this period.', format }: {
   title: string; days: string[]; series: Series[]; digits?: number; empty?: string;
+  format?: (v: number) => string; // values as shown (e.g. money); default: the number with its series' unit
 }) {
+  const show = (v: number, s: Series) => (format ? format(v) : `${fmt(v, digits)} ${s.unit ?? ''}`.trim());
+  const tickFmt = format ? axisMoney : undefined;
   const [kind, setKind] = useState<ChartKind>('line');
   const [picked, setPicked] = useState<number | null>(null);
   const [w, onLayout] = useWidth();
@@ -294,9 +310,9 @@ export function TrendChart({ title, days, series, digits = 3, empty = 'No batche
       {!n ? <Txt muted>{empty}</Txt> : <>
         <View style={styles.chartBox} onLayout={onLayout}>
           {w <= 0 ? null : kind === 'line'
-            ? <Lines w={w} series={series} picked={on} onPick={pick} xLabels={xLabels} />
+            ? <Lines w={w} series={series} picked={on} onPick={pick} xLabels={xLabels} tickFmt={tickFmt} />
             : <Bars w={w} groups={days.map((_, i) => series.map((s) => s.values[i]))} fills={series.map((_, i) => color(i))}
-                picked={on} onPick={pick} xLabels={xLabels} />}
+                picked={on} onPick={pick} xLabels={xLabels} tickFmt={tickFmt} />}
         </View>
         <Txt muted size={font.sm} style={styles.chartPicked}>
           {on != null ? shortDay(days[on]) : `Total for ${n === 1 ? 'the day' : `${n} days`}. Tap a day to see it.`}
@@ -304,7 +320,7 @@ export function TrendChart({ title, days, series, digits = 3, empty = 'No batche
         <View style={styles.legend}>
           {series.map((s, i) => (
             <LegendLine key={i} fill={color(i)} name={s.label}
-              value={`${fmt(on != null ? s.values[on] : s.values.reduce((t, v) => t + v, 0), digits)} ${s.unit ?? ''}`} />
+              value={show(on != null ? s.values[on] : s.values.reduce((t, v) => t + v, 0), s)} />
           ))}
         </View>
       </>}

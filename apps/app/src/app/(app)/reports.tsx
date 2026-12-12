@@ -7,8 +7,8 @@ import { DateRange } from '@/lib/form';
 import { SalesReports } from '@/lib/salesReports';
 import { colors, font, size, styles } from '@/lib/theme';
 import {
-  Badge, Banner, BatchName, BatchStatus, CardGrid, Chips, Meter, Metric, ReportCard, Screen, Stat, Tabs, Txt,
-  errText, fmt, today, type Tone,
+  Badge, Banner, BatchName, BatchStatus, CardGrid, Chips, GoTo, Meter, Metric, ReportCard, Screen, Stat, Tabs, Txt,
+  errText, fmt, money, today, type Tone,
 } from '@/lib/ui';
 
 /** The two main tabs: Sales first and the default; ?tab=production in the link opens Production. */
@@ -21,6 +21,7 @@ const VIEWS = [
   { value: 'batches', label: 'Batch report' },
   { value: 'ganuga', label: 'Ganuga-wise' },
   { value: 'bulls', label: 'Bull-wise' },
+  { value: 'products', label: 'Product-wise' },
   { value: 'wastage', label: 'Wastage & damage' },
 ];
 
@@ -67,6 +68,55 @@ function Meta({ parts }: { parts: (React.ReactNode | null | false)[] }) {
 }
 const missing = (text: string) => <Txt size={font.sm} color={colors.warn}>{text}</Txt>;
 
+// ---------- Money (selling prices and lot rates as they are now; see reports.ts) ----------
+
+/** Output value, seed cost and margin of one batch, or why one is missing (as on the batch's Value card). */
+function BatchMoney({ r }: { r: any }) {
+  const hasOut = has(r.oil_litres) || has(r.cake_kg);
+  const out = !hasOut ? '-' : r.unpriced && !Number(r.output_value) ? 'No price set' : money(r.output_value);
+  const seed = !has(r.input_qty_kg) ? '-' : r.uncosted ? (r.lot_id == null ? 'No source lot' : 'The lot has no rate') : money(r.seed_cost);
+  return (
+    <View style={styles.metricRow}>
+      <Metric wide label={r.unpriced && Number(r.output_value) ? 'Output value (part priced)' : 'Output value'} value={out}
+        tone={r.unpriced ? 'warn' : undefined} />
+      <Metric wide label="Seed cost" value={seed} tone={r.uncosted ? 'warn' : undefined} />
+      <Metric wide label="Margin" value={r.margin == null ? '-' : money(r.margin)} strong tone={Number(r.margin) < 0 ? 'bad' : undefined} />
+    </View>
+  );
+}
+
+/** Output value, seed cost and margin of a group of batches (a Ganuga, a bull). */
+function GroupMoney({ r }: { r: any }) {
+  const left = r.batches - r.margin_batches;
+  return (
+    <View>
+      <View style={styles.metricRow}>
+        <Metric wide label="Output value" value={money(r.output_value)} />
+        <Metric wide label="Seed cost" value={r.seed_cost == null ? '-' : money(r.seed_cost)} />
+        <Metric wide label="Margin" value={r.margin == null ? '-' : money(r.margin)} strong tone={Number(r.margin) < 0 ? 'bad' : undefined} />
+      </View>
+      {left > 0 ? <Txt muted size={font.xs}>Margin from {fmt(r.margin_batches, 0)} of {fmt(r.batches, 0)} batches</Txt> : null}
+    </View>
+  );
+}
+
+/** The grey note under the money tiles: what the figures use, and how many batches are left out and why. */
+function MoneyNote({ t }: { t: any }) {
+  const left = [
+    t.unpriced_batches ? `${fmt(t.unpriced_batches, 0)} ${t.unpriced_batches === 1 ? 'batch has' : 'batches have'} oil or oil cake with no selling price` : null,
+    t.uncosted_batches ? `${fmt(t.uncosted_batches, 0)} ${t.uncosted_batches === 1 ? 'batch has' : 'batches have'} no source lot or no lot rate` : null,
+  ].filter(Boolean);
+  return (
+    <Txt muted size={font.sm}>
+      Money uses today's selling prices and lot rates, so changing a price changes past figures.
+      {t.batches != null ? ` Margin counts only batches where both are known: ${fmt(t.margin_batches, 0)} of ${fmt(t.batches, 0)}.` : ''}
+      {left.length ? `\nLeft out of the margin: ${left.join('; ')}.` : ''}
+      {t.unpriced_batches || t.unpriced_products ? <>{'\n'}<GoTo href="/masters?kind=product">Set selling prices in Master data &gt; Products</GoTo></> : null}
+      {t.uncosted_batches ? <>{'\n'}<GoTo href="/intake">Lot rates are on Raw Material Intake entries</GoTo></> : null}
+    </Txt>
+  );
+}
+
 // ---------- Batch report ----------
 
 /** How the batch's oil yield compares with the period's other batches of the same material. */
@@ -110,6 +160,7 @@ function BatchCard({ r }: { r: any }) {
         <Metric label="Oil cake" value={fmt(r.cake_kg, 3)} unit="kg" />
         <Metric label="Oil yield" value={pct(r.yield_pct)} strong tone={y?.tone === 'warn' ? 'warn' : undefined} />
       </View>
+      <BatchMoney r={r} />
       {time || notes.length ? (
         <View style={styles.reportFoot}>
           {time ? <Txt muted size={font.sm}>{time}</Txt> : null}
@@ -143,6 +194,7 @@ function GanugaCard({ r, rows, totals }: { r: any; rows: any[]; totals: any }) {
         <Metric label="Oil" value={fmt(r.oil_litres, 3)} unit="L" strong />
         <Metric label="Oil cake" value={fmt(r.cake_kg, 3)} unit="kg" />
       </View>
+      <GroupMoney r={r} />
       {share != null ? (
         <View>
           <Meter pct={share} />
@@ -182,6 +234,7 @@ function BullCard({ r, rows }: { r: any; rows: any[] }) {
         <Metric label="Per day" value={hmShort(r.minutes_per_day)} />
         <Metric label="Longest" value={hmShort(r.longest_minutes)} />
       </View>
+      <GroupMoney r={r} />
       {r.time_share_pct ? (
         <View>
           <Meter pct={r.time_share_pct} />
@@ -198,6 +251,33 @@ function BullCard({ r, rows }: { r: any; rows: any[] }) {
         <Txt muted size={font.sm}>Last worked {dayStr(r.last_day)} ({ago(r.last_day)})</Txt>
         {badges.length ? <View style={styles.badgeRow}>{badges.map((b) => <Badge key={b.label} label={b.label} tone={b.tone} />)}</View> : null}
       </View>
+    </ReportCard>
+  );
+}
+
+// ---------- Product-wise ----------
+
+function ProductCard({ r }: { r: any }) {
+  const unit = r.part === 'oil' ? 'L' : 'kg';
+  return (
+    <ReportCard>
+      <View style={styles.reportHead}>
+        {r.name ? <Txt bold>{r.name}</Txt> : <Txt bold color={colors.warn}>{r.part === 'oil' ? 'No Oil Product Set' : 'No Oil Cake Product Set'}</Txt>}
+        <Badge label={r.part === 'oil' ? 'Oil' : 'Oil Cake'} tone={r.part === 'oil' ? 'info' : 'neutral'} />
+      </View>
+      <View style={styles.metricRow}>
+        <Metric label="Batches" value={fmt(r.batches, 0)} />
+        <Metric label="Made" value={fmt(r.qty, 3)} unit={unit} strong />
+        <Metric wide label="Selling price" value={r.price == null ? 'No price set' : `${money(r.price)} / ${unit}`} tone={r.price == null ? 'warn' : undefined} />
+        <Metric wide label="Value" value={r.value == null ? '-' : money(r.value)} strong />
+      </View>
+      {r.share_pct != null ? (
+        <View>
+          <Meter pct={r.share_pct} />
+          <Txt muted size={font.xs}>{pct(r.share_pct)} of all output value in this period</Txt>
+        </View>
+      ) : null}
+      {r.price == null && r.id != null ? <Txt size={font.sm}><GoTo href="/masters?kind=product">Set its price in Master data &gt; Products</GoTo></Txt> : null}
     </ReportCard>
   );
 }
@@ -228,9 +308,33 @@ function WastageCard({ r, totals }: { r: any; totals: any }) {
   );
 }
 
+/** Output value, seed cost and margin tiles, with the note under them. */
+const MoneyTiles = ({ t }: { t: any }) => (
+  <>
+    <View style={styles.statRow}>
+      <Stat wide label="Output value" value={money(t.output_value)} />
+      <Stat wide label="Seed cost" value={money(t.seed_cost)} />
+      <Stat wide label="Margin" value={money(t.margin)} tone={Number(t.margin) < 0 ? 'bad' : 'ok'} />
+    </View>
+    <MoneyNote t={t} />
+  </>
+);
+
 /** The totals tiles of one view. */
 function Totals({ view, t }: { view: string; t: any }) {
+  if (view === 'products') return (
+    <>
+      <View style={styles.statRow}>
+        <Stat label="Products" value={fmt(t.products, 0)} />
+        <Stat label="Oil" value={fmt(t.oil_litres, 3)} unit="L" />
+        <Stat label="Oil cake" value={fmt(t.cake_kg, 3)} unit="kg" />
+        <Stat wide label="Output value" value={money(t.output_value)} />
+      </View>
+      <MoneyNote t={t} />
+    </>
+  );
   if (view === 'batches') return (
+    <>
     <View style={styles.statRow}>
       <Stat label="Batches" value={fmt(t.batches, 0)} unit={t.open ? `${t.open} open` : undefined} />
       <Stat label="Input" value={fmt(t.input_kg, 3)} unit="kg" />
@@ -240,8 +344,11 @@ function Totals({ view, t }: { view: string; t: any }) {
       <Stat label="Hours run" value={hours(t.total_minutes)} unit="h" />
       <Stat label="Crushing speed" value={fmt(t.kg_per_hour, 1)} unit="kg/h" />
     </View>
+    <MoneyTiles t={t} />
+    </>
   );
   if (view === 'ganuga') return (
+    <>
     <View style={styles.statRow}>
       <Stat label="Ganugas" value={fmt(t.groups, 0)} />
       <Stat label="Batches" value={fmt(t.batches, 0)} />
@@ -250,8 +357,11 @@ function Totals({ view, t }: { view: string; t: any }) {
       <Stat label="Hours run" value={hours(t.total_minutes)} unit="h" />
       <Stat label="Crushing speed" value={fmt(t.kg_per_hour, 1)} unit="kg/h" />
     </View>
+    <MoneyTiles t={t} />
+    </>
   );
   if (view === 'bulls') return (
+    <>
     <View style={styles.statRow}>
       <Stat label="Bulls" value={fmt(t.groups, 0)} />
       <Stat label="Batches" value={fmt(t.batches, 0)} />
@@ -259,6 +369,8 @@ function Totals({ view, t }: { view: string; t: any }) {
       <Stat label="Per batch" value={hm(t.avg_minutes)} />
       <Stat label="Crushing speed" value={fmt(t.kg_per_hour, 1)} unit="kg/h" />
     </View>
+    <MoneyTiles t={t} />
+    </>
   );
   return (
     <View style={styles.statRow}>
@@ -274,6 +386,7 @@ const EMPTY: Record<string, string> = {
   batches: 'No batches in this period.',
   ganuga: 'No batches in this period.',
   bulls: 'No batches in this period.',
+  products: 'No oil or oil cake made in this period.',
   wastage: 'No wastage or damage in this period.',
 };
 
@@ -281,6 +394,7 @@ const NOTE: Record<string, string> = {
   batches: 'Each batch with what went in and what came out. Tap a batch to open it.',
   ganuga: 'One card per Ganuga, biggest oil output first.',
   bulls: 'One card per bull, most hours first. Hours come from the start and end times on each batch.',
+  products: 'What the batches made, one card per oil and oil cake product, highest value first: quantity made x its selling price.',
   wastage: 'Batches with wastage, damage or a damage reason. For the record only: they do not change stock.',
 };
 
@@ -304,6 +418,7 @@ export default function Reports() {
     if (view === 'ganuga') return <GanugaCard r={r} rows={data!.rows} totals={data!.totals} />;
     if (view === 'bulls') return <BullCard r={r} rows={data!.rows} />;
     if (view === 'wastage') return <WastageCard r={r} totals={data!.totals} />;
+    if (view === 'products') return <ProductCard r={r} />;
     return <BatchCard r={r} />;
   };
   return (
@@ -319,7 +434,7 @@ export default function Reports() {
       {data && !error ? <Totals view={view} t={data.totals} /> : null}
       {/* the rows belong to the view they were fetched for; while another view loads, show the spinner */}
       <CardGrid items={data && !error ? rows : error ? [] : undefined} render={render} min={size.reportCard}
-        keyOf={(r: any, i) => `${view}-${r.id ?? 'none'}-${i}`} empty={EMPTY[view]} />
+        keyOf={(r: any, i) => `${view}-${r.id ?? 'none'}-${r.part ?? ''}-${i}`} empty={EMPTY[view]} />
       </>}
     </Screen>
   );
