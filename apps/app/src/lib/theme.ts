@@ -120,6 +120,10 @@ export const styles = StyleSheet.create({
   stat: { flexGrow: 1, flexBasis: rem(size.statBasis), minWidth: rem(size.statMin) },
   statWide: { flexBasis: rem(size.statWideMin), minWidth: rem(size.statWideMin) },
   statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.md) },
+  // a figure never wraps: in browsers it stays on one line (oneLine) and its tile grows to fit it (fitFigure);
+  // phones shrink the font instead (Txt oneLine), as they have no such CSS
+  oneLine: (Platform.OS === 'web' ? { whiteSpace: 'nowrap' } : {}) as any,
+  fitFigure: (Platform.OS === 'web' ? { minWidth: 'min-content' } : {}) as any,
   // chips
   chips: { gap: rem(space.sm) },
   chip: { backgroundColor: colors.chip, paddingHorizontal: rem(0.875), paddingVertical: rem(space.sm), borderRadius: rem(radius.pill) },

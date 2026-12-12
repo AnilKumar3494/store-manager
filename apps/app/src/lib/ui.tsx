@@ -36,7 +36,7 @@ export const money = (v: any) => {
   if (v === null || v === undefined || v === '') return '-';
   const n = Number(v);
   if (Number.isNaN(n)) return String(v);
-  return (n < 0 ? '-₹' : '₹') + Math.abs(n).toLocaleString('en-IN', Number.isInteger(n) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (n < 0 ? '-\u2060₹' : '₹') + Math.abs(n).toLocaleString('en-IN', Number.isInteger(n) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 const pad2 = (n: number) => String(n).padStart(2, '0');
 /** Date -> 'YYYY-MM-DD' in the device's own time zone */
@@ -65,15 +65,23 @@ export function BatchName({ r }: { r: any }) {
   );
 }
 
-export function Txt({ children, style, bold, muted, size, color, numberOfLines }: {
+/** A number and the short word after it ("2,992 L", "12 Dec", "5 batches") are joined, so a line never breaks between them. */
+const glue = (c: React.ReactNode): React.ReactNode =>
+  typeof c === 'string' ? c.replace(/(\d) (?=[^\s\d]{1,8}(?=[\s.,;:)]|$))/g, '$1\u00A0')
+    : Array.isArray(c) ? c.map(glue) : c;
+
+/** `oneLine`: never wraps (a figure). Browsers keep it on one line; phones shrink the font to fit. */
+export function Txt({ children, style, bold, muted, size, color, numberOfLines, oneLine }: {
   children?: React.ReactNode; style?: StyleProp<TextStyle>; bold?: boolean; muted?: boolean;
-  size?: number; color?: string; numberOfLines?: number;
+  size?: number; color?: string; numberOfLines?: number; oneLine?: boolean;
 }) {
+  const native = oneLine && Platform.OS !== 'web';
   return (
-    <Text numberOfLines={numberOfLines} style={[
-      styles.text, muted && { color: colors.muted }, size ? { fontSize: rem(size) } : null,
-      bold && { fontWeight: '700' }, color ? { color } : null, style,
-    ]}>{children}</Text>
+    <Text numberOfLines={native ? 1 : numberOfLines} adjustsFontSizeToFit={native || undefined} minimumFontScale={native ? 0.5 : undefined}
+      style={[
+        styles.text, muted && { color: colors.muted }, size ? { fontSize: rem(size) } : null,
+        bold && { fontWeight: '700' }, color ? { color } : null, oneLine && styles.oneLine, style,
+      ]}>{glue(children)}</Text>
   );
 }
 
@@ -158,9 +166,9 @@ export function Stat({ label, value, unit, tone, onPress, wide }: {
 }) {
   const fg = tone ? tones[tone][1] : colors.text;
   return (
-    <Pressable onPress={onPress} disabled={!onPress} style={[styles.card, styles.stat, wide && styles.statWide]}>
+    <Pressable onPress={onPress} disabled={!onPress} style={[styles.card, styles.stat, wide && styles.statWide, styles.fitFigure]}>
       <Txt muted size={font.sm}>{titleCase(label)}</Txt>
-      <Txt size={font.xl} bold color={fg}>{value}<Txt muted size={font.sm}> {unit}</Txt></Txt>
+      <Txt size={font.xl} bold color={fg} oneLine>{value}<Txt muted size={font.sm}> {unit}</Txt></Txt>
     </Pressable>
   );
 }
@@ -319,9 +327,9 @@ export function Metric({ label, value, unit, tone, strong, wide }: {
   label: string; value: React.ReactNode; unit?: string; tone?: Tone; strong?: boolean; wide?: boolean;
 }) {
   return (
-    <View style={[styles.metric, strong && styles.metricStrong, wide && styles.metricWide]}>
+    <View style={[styles.metric, strong && styles.metricStrong, wide && styles.metricWide, styles.fitFigure]}>
       <Txt muted size={font.xs}>{label}</Txt>
-      <Txt bold color={tone ? tones[tone][1] : undefined}>{value}{unit && value !== '-' ? <Txt muted size={font.xs}> {unit}</Txt> : null}</Txt>
+      <Txt oneLine bold color={tone ? tones[tone][1] : undefined}>{value}{unit && value !== '-' ? <Txt muted size={font.xs}> {unit}</Txt> : null}</Txt>
     </View>
   );
 }
