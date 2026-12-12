@@ -3,11 +3,12 @@
 import React, { useContext, useState } from 'react';
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { DEFAULT_GST_PCT, PACK_SIZES, PAYMENT_MODES, PAYMENT_STATUSES, SALES_CHANNELS, balanceDue, chargeFor, cleanNumber, fgKey, saleCompute, saleLine } from '@oilstore/shared';
+import { DEFAULT_GST_PCT, PACK_SIZES, SALES_CHANNELS, chargeFor, cleanNumber, fgKey, saleCompute, saleLine } from '@oilstore/shared';
 import { api } from './api';
 import { BadFieldContext, ChipField, FormFields, useMasters, type FieldDef } from './form';
 import { colors, styles } from './theme';
-import { Btn, Collapsible, Input, Stat, Txt, fmt, money, statusTone, stockLevel, withLink } from './ui';
+import { NewPayments, SalePayments, type PayRow } from './salePayments';
+import { Btn, Collapsible, Input, Stat, Txt, fmt, money, stockLevel, withLink } from './ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 
@@ -16,11 +17,6 @@ export const saleFields: FieldDef[] = [
   { key: 'invoice_no', label: 'Invoice number', hint: 'Left empty: SI-number given when saved' },
   { key: 'customer_id', label: 'Customer', type: 'master', master: 'customer', hint: 'Fills the channel, payment type and rates from their last sale' },
   { key: 'channel', label: 'Sales channel', type: 'chips', choices: choice(SALES_CHANNELS) },
-];
-
-export const paymentFields: FieldDef[] = [
-  { key: 'payment_status', label: 'Payment status', type: 'chips', choices: PAYMENT_STATUSES.map((x) => ({ value: x, label: x, tone: statusTone(x) })) },
-  { key: 'payment_mode', label: 'Payment type', type: 'chips', choices: choice(PAYMENT_MODES) },
 ];
 
 export const dispatchFields: FieldDef[] = [
@@ -50,13 +46,12 @@ const gstFields: FieldDef[] = [
   { key: 'gst_pick', label: 'GST', type: 'chips' },
   { key: 'gst_pct', label: 'GST %', type: 'number' },
 ];
-// shown beside Payment status while it is Partial
-const paidField: FieldDef = { key: 'amount_paid', label: 'Amount paid (₹)', type: 'number' };
 // the line fields inside its folded Discount and GST section (opened when a refused save names one)
 const LINE_EXTRAS = ['discount_pct', 'discount', 'discount_id', 'gst_pct'];
 export const LINE_KEYS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount_pct', 'discount', 'discount_id', 'gst_pct'];
-// extra_discount / round_off come from the Total to Charge box, not typed as fields
-const HEADER_KEYS = [...saleFields, ...paymentFields, ...dispatchFields, ...remarksFields, paidField].map((f) => f.key).concat(['extra_discount', 'round_off']);
+// extra_discount / round_off come from the Total to Charge box, not typed as fields. Payment status, amount paid and
+// payment type are not fields: the server works them out from the payments (salePayments.tsx).
+const HEADER_KEYS = [...saleFields, ...dispatchFields, ...remarksFields].map((f) => f.key).concat(['extra_discount', 'round_off']);
 
 /** A line in the form. `k` keeps it apart from the others; `auto` = what the form filled in by itself, with where from. */
 export interface SaleLine { k: string; auto?: Record<string, { value: any; from: React.ReactNode }>; [field: string]: any }
@@ -88,9 +83,11 @@ const day = (v: any) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLo
  * that are empty or still hold what the form filled in are changed.
  * `saved` is the sale as stored (detail screen): its own stock rows are added back for the stock hints.
  */
-export function SalesForm({ values, onChange, lines, onLines, saved }: {
+export function SalesForm({ values, onChange, lines, onLines, saved, payments, onPayments }: {
   values: Record<string, any>; onChange: (key: string, v: any) => void;
   lines: SaleLine[]; onLines: (lines: SaleLine[]) => void; saved?: any;
+  // a new sale's payment lines, saved with it (a saved sale records its payments straight away instead)
+  payments?: PayRow[]; onPayments?: (rows: PayRow[]) => void;
 }) {
   const bad = useContext(BadFieldContext); // a refused save may name a line: { field, line, text }
   const { data: products } = useMasters('product', true);
@@ -98,7 +95,6 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
   const { data: recent } = useQuery({ queryKey: ['sales', 'recent'], queryFn: () => api<any>('/sales/recent'), staleTime: 0 });
 
   const autoChannel = React.useRef<string>(''); // the channel the form filled in from the customer's last sale
-  const autoMode = React.useRef<string>(''); // the payment type filled in the same way
   const { data: discounts } = useMasters('discount');
   const { data: gstRates } = useMasters('gst');
   // the GST rate filled in when nothing else gives one: the rate marked default in Master data, else 5% (edible oils)
@@ -162,13 +158,10 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
 
   const changeHeader = (key: string, v: any) => {
     onChange(key, v);
-    if (key === 'payment_status' && v !== 'Partial' && set(values.amount_paid)) onChange('amount_paid', ''); // only a part payment keeps it
     if (key !== 'customer_id') return;
     // the channel of this customer's last sale, while the channel is empty or was filled in by the form
     const last = recent?.channels?.find((c: any) => same(c.customer_id, v))?.channel;
     if (last && (!set(values.channel) || values.channel === autoChannel.current)) { onChange('channel', last); autoChannel.current = last; }
-    const mode = recent?.modes?.find((c: any) => same(c.customer_id, v))?.payment_mode;
-    if (mode && (!set(values.payment_mode) || values.payment_mode === autoMode.current)) { onChange('payment_mode', mode); autoMode.current = mode; }
     // rates follow the customer
     onLines(lines.map((l) => fill(l, v)));
   };
@@ -246,12 +239,8 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
   const dispatchSummary = [set(values.dispatch_date) ? `Leaves ${day(values.dispatch_date)}` : '',
     set(values.delivery_details) ? String(values.delivery_details).trim().split('\n')[0] : ''].filter(Boolean).join(' · ') || 'Not added';
 
-  // Amount paid sits beside Payment status while it is Partial, with what is still due under it
-  const due = balanceDue({ ...values, total_value: t.total_value });
-  const payFields = values.payment_status === 'Partial'
-    ? [paymentFields[0], { ...paidField, hint: due == null ? 'Balance due is worked out once the items have a rate' : due < 0 ? `${money(-due)} more than the total` : `Balance due ${money(due)}`, warn: !!due && due > 0 },
-       ...paymentFields.slice(1)]
-    : paymentFields;
+  // a new payment's type: the customer's usual one (their last sale's)
+  const defaultMode = recent?.modes?.find((c: any) => same(c.customer_id, values.customer_id))?.payment_mode;
 
   return (
     <>
@@ -303,8 +292,9 @@ export function SalesForm({ values, onChange, lines, onLines, saved }: {
       <ChargeBox lines={lines} values={values} onChange={onChange} />
 
       <BadFieldContext.Provider value={headerBad}>
-        <Txt bold color={colors.primary} style={styles.sectionTitle}>Payment</Txt>
-        <FormFields fields={payFields} values={values} onChange={changeHeader} />
+        <Txt bold color={colors.primary} style={styles.sectionTitle}>Payments</Txt>
+        {saved ? <SalePayments sale={saved} defaultMode={defaultMode} />
+          : <NewPayments total={t.total_value} payments={payments ?? []} onPayments={onPayments ?? (() => {})} defaultMode={defaultMode} />}
         <Collapsible title="Add Dispatch Information" style={styles.sectionTitle} summary={dispatchSummary}
           forceOpen={['dispatch_date', 'delivery_details'].includes(headerBad?.field ?? '')}>
           <FormFields fields={dispatchFields} values={values} onChange={changeHeader} />
@@ -375,7 +365,7 @@ function ChargeBox({ lines, values, onChange }: {
 // ---- changes sent for review ----
 
 const HEAD_LABELS: Record<string, string> = {
-  ...Object.fromEntries([...saleFields, ...paymentFields, ...dispatchFields, ...remarksFields, paidField].map((f) => [f.key, f.label])),
+  ...Object.fromEntries([...saleFields, ...dispatchFields, ...remarksFields].map((f) => [f.key, f.label])),
   extra_discount: 'Extra discount (₹)', round_off: 'Round off (₹)',
 };
 const DATE_KEYS = ['sale_date', 'dispatch_date'];

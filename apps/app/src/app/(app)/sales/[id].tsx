@@ -49,7 +49,8 @@ export default function SaleDetail() {
   const [reason, setReason] = useState(''); // why a final sale is being changed (sent with the review request)
   const [sent, setSent] = useState(false); // a change was just sent for review
   const finalize = useRef(false); // the save in flight also finalises the sale
-  useEffect(() => { if (data) { setAll(saleValues(data)); setLines(saleLines(data)); setDirty(false); } }, [data]);
+  // the form follows the saved sale, except while it holds unsaved changes (recording a payment reloads the sale)
+  useEffect(() => { if (data && !dirty) { setAll(saleValues(data)); setLines(saleLines(data)); } }, [data]);
   // changes to this sale sent for review, newest first
   const { data: reviews } = useQuery({
     queryKey: ['reviews', 'sales', id], queryFn: () => api<any>(`/reviews?entity=sales&entity_id=${id}`),
@@ -57,7 +58,7 @@ export default function SaleDetail() {
 
   const save = useMutation({
     mutationFn: (override: boolean) => api(`/sales/${id}`, { method: 'PUT', body: { ...saleBody(v, lines), override, finalize: finalize.current } }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['stock'] }); setSaved(true); setFinalizing(false); },
+    onSuccess: () => { setDirty(false); qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['stock'] }); setSaved(true); setFinalizing(false); },
     onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(errText(e)); else { setError(errText(e)); bad.show(e); } },
   });
   const submit = (override: boolean, fin = finalize.current) => {
@@ -67,7 +68,7 @@ export default function SaleDetail() {
   const review = useMutation({
     mutationFn: (override: boolean) => api(`/sales/${id}/review`, { body: { ...saleBody(v, lines), override, reason } }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['reviews'] });
+      setDirty(false); qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['reviews'] });
       setSent(true); setReason('');
     },
     onError: (e: any) => { setError(errText(e)); bad.show(e); },
@@ -83,6 +84,7 @@ export default function SaleDetail() {
   const final = !!data.finalized_at;
   const pending = (reviews?.rows ?? []).find((r: any) => r.status === 'pending');
   const due = balanceDue(data);
+  const modes = [...new Set((data.payments ?? []).map((p: any) => p.mode).filter(Boolean))].join(', ');
   return (
     <Screen title={`${data.invoice_no ?? `Sale #${data.id}`} · ${data.customer_name ?? 'No customer'}`}
       subtitle={`${day(data.day)} · entered ${dateTime(data.created_at)}`} actions={back}>
@@ -91,7 +93,7 @@ export default function SaleDetail() {
         <Badge label={data.payment_status ?? 'Payment not set'} tone={statusTone(data.payment_status)} />
         {data.payment_status === 'Partial' && due ? <Badge label={`${money(due)} due`} tone="warn" /> : null}
         <Badge label={data.posted ? 'Taken out of stock' : 'No stock moved'} tone={data.posted ? 'ok' : 'neutral'} />
-        {data.payment_mode ? <Badge label={`Paid by ${data.payment_mode}`} tone="info" /> : null}
+        {modes ? <Badge label={`Paid by ${modes}`} tone="info" /> : null}
         {data.channel ? <Badge label={data.channel} tone="info" /> : null}
       </View>
 

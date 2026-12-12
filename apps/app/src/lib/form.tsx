@@ -19,7 +19,8 @@ export interface Choice { value: string | number; label: string; tone?: Tone; de
  * The field the last save was refused for, and why: { field: 'moisture_pct', text: 'Moisture % is not a number: "abc"' }.
  * A screen provides it around its form; FormFields shows that field in red with the message under it.
  */
-export interface BadField { field?: string; text?: string; line?: number } // line: which line of a form with lines (a sale's items), from 0
+// line: which line of a form with lines (a sale's items), payment: which payment line of a new sale; both from 0
+export interface BadField { field?: string; text?: string; line?: number; payment?: number }
 export const BadFieldContext = createContext<BadField>({});
 
 /**
@@ -30,7 +31,10 @@ export function useBadField() {
   const [bad, setBad] = useState<BadField>({});
   return {
     bad,
-    show: (e: any) => setBad({ field: e?.data?.field, text: errText(e), line: typeof e?.data?.line === 'number' ? e.data.line : undefined }),
+    show: (e: any) => setBad({
+      field: e?.data?.field, text: errText(e), line: typeof e?.data?.line === 'number' ? e.data.line : undefined,
+      payment: typeof e?.data?.payment === 'number' ? e.data.payment : undefined,
+    }),
     clear: (key?: string) => setBad((b) => (key && b.field !== key ? b : {})),
   };
 }

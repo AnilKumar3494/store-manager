@@ -4,7 +4,10 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { File, Paths } from 'expo-file-system';
+// The legacy file API on purpose: its cacheDirectory is the app's own folder in Expo Go too, the one
+// expo-sharing may read. A file moved with the newer File / Paths API was refused there
+// ("Not allowed to read file under given URL").
+import * as FileSystem from 'expo-file-system/legacy';
 import { apiBase } from './api';
 import { styles } from './theme';
 import { Banner, Btn } from './ui';
@@ -15,9 +18,20 @@ const page = async (id: number | string) => {
   return res.text();
 };
 
-/** "Invoice SI-0003.pdf" (only characters every app accepts in a file name). */
+/** "Invoice_SI-0003.pdf" (no spaces, only characters every app accepts in a file name). */
 const fileName = (invoiceNo?: string | null, id?: number | string) =>
-  `Invoice ${String(invoiceNo || `#${id}`).replace(/[^A-Za-z0-9 ._-]/g, '-')}.pdf`;
+  `Invoice_${String(invoiceNo || id).replace(/[^A-Za-z0-9._-]/g, '-')}.pdf`;
+
+/** A copy of the PDF under a readable name in the app's cache, or null when that cannot be made. */
+const named = async (uri: string, name: string) => {
+  if (!FileSystem.cacheDirectory) return null;
+  try {
+    const dest = FileSystem.cacheDirectory + name;
+    await FileSystem.deleteAsync(dest, { idempotent: true });
+    await FileSystem.copyAsync({ from: uri, to: dest });
+    return dest;
+  } catch { return null; }
+};
 
 /** "Share PDF" and "Print" for a saved sale. The invoice shows the sale as saved. */
 export function InvoiceActions({ id, invoiceNo }: { id: number | string; invoiceNo?: string | null }) {
@@ -29,14 +43,14 @@ export function InvoiceActions({ id, invoiceNo }: { id: number | string; invoice
   };
   const share = run('share', async () => {
     const { uri } = await Print.printToFileAsync({ html: await page(id) });
-    let out = uri;
-    try { // give the file a readable name; keep the printer's own name if that fails
-      const dest = new File(Paths.cache, fileName(invoiceNo, id));
-      await new File(uri).move(dest, { overwrite: true });
-      out = dest.uri;
-    } catch {}
     if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
-    await Sharing.shareAsync(out, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: fileName(invoiceNo, id) });
+    const name = fileName(invoiceNo, id);
+    const options = { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: name };
+    const copy = await named(uri, name);
+    if (copy) {
+      try { await Sharing.shareAsync(copy, options); return; } catch {} // refused: share the printer's own file
+    }
+    await Sharing.shareAsync(uri, options);
   });
   const print = run('print', async () => Print.printAsync({ html: await page(id) }));
   return (

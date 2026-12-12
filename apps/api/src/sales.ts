@@ -2,12 +2,15 @@
 // Stock: each line's quantity leaves finished-goods stock (fg:<productId>) when the sale is saved.
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
-import { PAYMENT_STATUSES, SALE_REF, cleanNumber, fgKey, saleCompute } from '@oilstore/shared';
+import { PAYMENT_STATUSES, SALE_REF, cleanNumber, fgKey, paymentState, saleCompute } from '@oilstore/shared';
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 import { invoiceHtml } from './invoice.js';
 
-const COLS = ['sale_date', 'invoice_no', 'customer_id', 'channel', 'payment_status', 'payment_mode', 'dispatch_date', 'delivery_details', 'remarks', 'extra_discount', 'round_off', 'amount_paid'];
+// payment_status, payment_mode and amount_paid are not taken from the body: the server works them out from the
+// sale's payments (sale_payments, syncPayments below)
+const COLS = ['sale_date', 'invoice_no', 'customer_id', 'channel', 'dispatch_date', 'delivery_details', 'remarks', 'extra_discount', 'round_off'];
+const PAY_COLS = ['paid_on', 'amount', 'mode', 'note'];
 const LINE_COLS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount', 'discount_pct', 'discount_id', 'gst_pct'];
 
 // The day a sale belongs to in the date filter: its sale date, else the day it was entered (India time)
@@ -41,7 +44,7 @@ const WHERE = `($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY
 const whereArgs = (q: any) => [ymdOrNull(q?.from), ymdOrNull(q?.to), paymentOf(q), /^\d+$/.test(String(q?.customer_id ?? '')) ? Number(q.customer_id) : null];
 
 const DATES: Record<string, string> = { sale_date: 'Sale date', dispatch_date: 'Dispatch date' };
-const HEAD_NUMBERS: Record<string, string> = { extra_discount: 'Extra discount', round_off: 'Round off', amount_paid: 'Amount paid' };
+const HEAD_NUMBERS: Record<string, string> = { extra_discount: 'Extra discount', round_off: 'Round off' };
 /** Dates must be YYYY-MM-DD, the money fields numbers (cleaned like the lines); other text is refused with the field named. */
 function notADate(row: Record<string, any>) {
   for (const [k, label] of Object.entries(HEAD_NUMBERS)) {
@@ -87,6 +90,49 @@ const linesOf = async (db: pg.PoolClient | typeof pool, saleId: number) => (awai
      FROM sale_lines sl LEFT JOIN master_items p ON p.id = sl.product_id
      LEFT JOIN master_items d ON d.id = sl.discount_id
     WHERE sl.sale_id = $1 ORDER BY sl.line_no, sl.id`, [saleId])).rows;
+
+/**
+ * A payment as sent: only known fields, '' = empty, the amount cleaned ("₹1,200" -> 1200), the date YYYY-MM-DD.
+ * Returns { row } (null when every field is empty) or { bad: { field, error } }. `n` = its place, from 1, for messages.
+ */
+function cleanPayment(raw: any, n?: number): { row: Record<string, any> | null; bad?: undefined } | { bad: { field: string; error: string } } {
+  const row = pick(raw, PAY_COLS);
+  if (PAY_COLS.every((k) => row[k] == null)) return { row: null };
+  const at = n ? `Payment ${n}: ` : '';
+  if (row.amount != null) {
+    row.amount = cleanNumber(row.amount);
+    if (typeof row.amount !== 'number') return { bad: { field: 'amount', error: `${at}Amount is not a number: "${row.amount}"` } };
+  }
+  if (row.paid_on != null && !/^\d{4}-\d{2}-\d{2}$/.test(String(row.paid_on))) return { bad: { field: 'paid_on', error: `${at}Date is not a date: "${row.paid_on}"` } };
+  return { row };
+}
+
+/** The payments as sent with a new sale: { rows } or { bad: { field, payment, error } } (payment = its place, from 0). */
+function cleanPayments(raw: any): { rows: Record<string, any>[]; bad?: undefined } | { bad: { field: string; payment: number; error: string } } {
+  const rows: Record<string, any>[] = [];
+  const list = Array.isArray(raw) ? raw : [];
+  for (let i = 0; i < list.length; i++) {
+    const r = cleanPayment(list[i], i + 1);
+    if (r.bad) return { bad: { ...r.bad, payment: i } };
+    if (r.row) rows.push(r.row);
+  }
+  return { rows };
+}
+
+/** The sale's payments that were not removed, oldest first. */
+export const paymentsOf = async (db: pg.PoolClient | typeof pool, saleId: number) => (await db.query(
+  `SELECT * FROM sale_payments WHERE sale_id = $1 AND removed_at IS NULL ORDER BY paid_on NULLS LAST, id`, [saleId])).rows;
+
+/**
+ * Work out the sale's amount_paid, payment_status and payment_mode from its payments (paymentState in shared; the
+ * type is that of the latest payment with one) and store them. Run after every change to the payments or the total.
+ */
+async function syncPayments(c: pg.PoolClient, rec: any) {
+  const pays = await paymentsOf(c, rec.id);
+  const { paid, status } = paymentState(rec.total_value, pays);
+  const mode = [...pays].sort((a, b) => b.id - a.id).find((p) => p.mode)?.mode ?? null; // the latest payment that has a type
+  return updateRow(c, 'sales', rec.id, { amount_paid: paid, payment_status: status, payment_mode: mode });
+}
 
 /**
  * Replace the sale's lines with these, with their money worked out (each line's own discount, its share of the sale's
@@ -202,7 +248,7 @@ export function salesRoutes(app: FastifyInstance) {
          FROM stock_ledger l
          LEFT JOIN master_items m ON m.id::text = split_part(l.item_key, ':', 2)
         WHERE l.ref_table=$2 AND l.ref_id=$1 ORDER BY l.id`, [id, SALE_REF]);
-    return { ...rec, lines: await linesOf(pool, id), ledger: ledger.rows };
+    return { ...rec, lines: await linesOf(pool, id), ledger: ledger.rows, payments: await paymentsOf(pool, id) };
   });
 
   // The invoice as a printable page (A4). ?print=1 opens the browser's print window by itself (Save as PDF there).
@@ -214,12 +260,12 @@ export function salesRoutes(app: FastifyInstance) {
       ? (await pool.query(`SELECT * FROM master_items WHERE id=$1`, [rec.customer_id])).rows[0] : null;
     const business = (await pool.query(
       `SELECT * FROM master_items WHERE kind='business' AND active ORDER BY id LIMIT 1`)).rows[0] ?? null;
-    const html = invoiceHtml({ sale: rec, lines: await linesOf(pool, id), customer, business, autoPrint: (req.query as any)?.print === '1' });
+    const html = invoiceHtml({ sale: rec, lines: await linesOf(pool, id), payments: await paymentsOf(pool, id), customer, business, autoPrint: (req.query as any)?.print === '1' });
     return reply.type('text/html; charset=utf-8').send(html);
   });
 
   // override: true lets stock go below zero; audit-logged. finalize: true finalises the sale once saved.
-  // invoice_no left empty: the server gives SI-NNNN.
+  // invoice_no left empty: the server gives SI-NNNN. payments: [{ paid_on, amount, mode, note }] received with it.
   app.post('/sales', async (req, reply) => {
     const body = (req.body ?? {}) as any;
     const row = pick(body, COLS);
@@ -228,6 +274,8 @@ export function salesRoutes(app: FastifyInstance) {
     if (bad) return reply.code(400).send(bad);
     const cl = cleanLines(body.lines);
     if (cl.bad) return reply.code(400).send(cl.bad);
+    const cp = cleanPayments(body.payments);
+    if (cp.bad) return reply.code(400).send(cp.bad);
     return tx(async (c) => {
       if (row.invoice_no == null || String(row.invoice_no).trim() === '') {
         const seq = (await c.query(`SELECT nextval('sale_seq') AS n`)).rows[0].n;
@@ -237,10 +285,13 @@ export function salesRoutes(app: FastifyInstance) {
       let rec = await insertRow(c, 'sales', row);
       rec = await writeLines(c, rec, cl.lines);
       rec = await syncStock(c, rec, cl.lines, override);
+      for (const p of cp.rows) await insertRow(c, 'sale_payments', { ...p, sale_id: rec.id });
+      rec = await syncPayments(c, rec);
       const lines = await linesOf(c, rec.id);
-      await audit(c, undefined, override ? 'create (override)' : 'create', 'sales', rec.id, null, { ...rec, lines });
+      const payments = await paymentsOf(c, rec.id);
+      await audit(c, undefined, override ? 'create (override)' : 'create', 'sales', rec.id, null, { ...rec, lines, payments });
       if (rec.finalized_at) await audit(c, undefined, 'finalize', 'sales', rec.id, null, { finalized_at: rec.finalized_at });
-      return { ...rec, lines };
+      return { ...rec, lines, payments };
     });
   });
 
@@ -258,6 +309,39 @@ export function salesRoutes(app: FastifyInstance) {
         return reply.code(409).send({ code: 'SALE_FINAL', error: 'This sale is final. Send the change for review: an admin approves it before it is saved.' });
       }
       return updateSale(c, id, body, { finalize: body.finalize === true });
+    });
+  });
+
+  // Record a payment against a sale: { paid_on, amount, mode, note }, saved straight away, on a final sale too (a payment
+  // is not a change to the invoice). The sale's paid amount, payment status and type follow. Returns the sale with its payments.
+  app.post('/sales/:id/payments', async (req, reply) => {
+    const id = Number((req.params as any).id);
+    const r = cleanPayment(req.body ?? {});
+    if (r.bad) return reply.code(400).send(r.bad);
+    return tx(async (c) => {
+      let rec = Number.isInteger(id) ? (await c.query(`SELECT * FROM sales WHERE id=$1 FOR UPDATE`, [id])).rows[0] : null;
+      if (!rec) return reply.code(404).send({ error: 'Sale not found' });
+      if (!r.row) return { ...rec, payments: await paymentsOf(c, id), saved: false, message: 'Nothing to save: the payment is empty.' };
+      const p = await insertRow(c, 'sale_payments', { ...r.row, sale_id: id });
+      rec = await syncPayments(c, rec);
+      await audit(c, undefined, 'record payment', 'sale_payments', p.id, null, { ...p, payment_status: rec.payment_status, amount_paid: rec.amount_paid });
+      return { ...rec, payments: await paymentsOf(c, id), saved: true };
+    });
+  });
+
+  // Remove a payment entered by mistake: it is kept, marked removed (never deleted). The sale's status follows.
+  app.delete('/sales/payments/:pid', async (req, reply) => {
+    const pid = Number((req.params as any).pid);
+    return tx(async (c) => {
+      const p = Number.isInteger(pid) ? (await c.query(`SELECT * FROM sale_payments WHERE id=$1 FOR UPDATE`, [pid])).rows[0] : null;
+      if (!p) return reply.code(404).send({ error: 'Payment not found' });
+      let rec = (await c.query(`SELECT * FROM sales WHERE id=$1 FOR UPDATE`, [p.sale_id])).rows[0];
+      if (!p.removed_at) {
+        const gone = (await c.query(`UPDATE sale_payments SET removed_at = now() WHERE id=$1 RETURNING *`, [pid])).rows[0];
+        rec = await syncPayments(c, rec);
+        await audit(c, undefined, 'remove payment', 'sale_payments', pid, p, { ...gone, payment_status: rec.payment_status, amount_paid: rec.amount_paid });
+      }
+      return { ...rec, payments: await paymentsOf(c, rec.id) };
     });
   });
 
@@ -317,6 +401,7 @@ export async function updateSale(c: pg.PoolClient, id: number, body: any, opts: 
   const lines = 'lines' in body ? checked.lines : oldLines.map(asSent);
   rec = await writeLines(c, rec, lines);
   rec = await syncStock(c, rec, lines, override);
+  rec = await syncPayments(c, rec); // a new total can turn Paid into Partial and back
   const newLines = await linesOf(c, id);
   const action = (opts.approved ? `update (approved change #${opts.approved})` : 'update') + (override ? ' (override)' : '');
   await audit(c, undefined, action, 'sales', id, { ...old, lines: oldLines }, { ...rec, lines: newLines });

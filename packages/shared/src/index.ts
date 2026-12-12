@@ -172,6 +172,20 @@ export function balanceDue(sale: any): number | null {
   return total;
 }
 
+/**
+ * What the payments of a sale come to: `paid` = their sum (null when none has an amount), `status` = Paid when that
+ * covers the total, Partial when it is part of it, Unpaid when nothing is paid and there is a total, null when there
+ * is no total either; `due` = total - paid (below 0 = paid more than the total). The server stores status and paid
+ * on the sale from its payments (sale_payments), so the app and the server use this one rule.
+ */
+export function paymentState(total: any, payments: any[] = []) {
+  const amounts = payments.map((p) => numOrNull(cleanNumber(p?.amount))).filter((n): n is number => n != null);
+  const paid = amounts.length ? round2(amounts.reduce((a, b) => a + b, 0)) : null;
+  const t = numOrNull(cleanNumber(total)) ?? 0;
+  const status = (paid ?? 0) > 0 ? ((paid as number) >= t ? 'Paid' : 'Partial') : t > 0 ? 'Unpaid' : null;
+  return { paid, status, due: round2(t - (paid ?? 0)) };
+}
+
 /** Where a change sent for review stands. */
 export const REVIEW_STATUSES = [
   { value: 'pending', label: 'Waiting' },

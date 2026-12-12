@@ -188,9 +188,19 @@ export function salesReportRoutes(app: FastifyInstance) {
   });
 
   // Payments: rows = the sales still owed something, oldest first, with their age (days since the sale's day, today in
-  // India). Totals: per payment status and per payment type (received = what is paid of each sale), the age buckets.
+  // India). Totals: per payment status, per payment type (the money actually received of each type: the payments, not
+  // removed, recorded against the period's sales, whatever day they were paid), the age buckets.
   app.get('/reports/sales/payments', async (req) => {
     const sales = await salesOf(req.query);
+    const received = (await pool.query(
+      `SELECT sp.mode AS value, count(DISTINCT sp.sale_id)::int AS sales, count(*)::int AS payments, COALESCE(SUM(sp.amount), 0) AS paid
+         FROM sale_payments sp JOIN sales s ON s.id = sp.sale_id
+        WHERE sp.removed_at IS NULL AND sp.amount IS NOT NULL AND ${WHERE}
+        GROUP BY sp.mode`, args(req.query))).rows;
+    const MODE_ORDER = ['Cash', 'Card', 'UPI'];
+    const byMode = received.map((r) => ({ value: r.value, sales: r.sales, payments: r.payments, paid: num(r.paid) ?? 0 }))
+      .sort((a, b) => (a.value == null ? 99 : MODE_ORDER.indexOf(a.value) < 0 ? 98 : MODE_ORDER.indexOf(a.value))
+                    - (b.value == null ? 99 : MODE_ORDER.indexOf(b.value) < 0 ? 98 : MODE_ORDER.indexOf(b.value)));
     const rows = sales.filter((s) => Number(s.not_paid) > 0).reverse().map((s) => ({
       id: s.id, invoice_no: s.invoice_no, day: s.day, customer_id: s.customer_id, customer_name: s.customer_name,
       payment_status: s.payment_status, payment_mode: s.payment_mode, channel: s.channel,
@@ -211,7 +221,7 @@ export function salesReportRoutes(app: FastifyInstance) {
         outstanding: rows.length, balance_due: add0(rows, 'balance_due'),
         oldest_days: rows.length ? Math.max(...rows.map((r) => r.age_days ?? 0)) : null,
         by_status: by('payment_status', ['Paid', 'Partial', 'Unpaid']),
-        by_mode: by('payment_mode', ['Cash', 'Card', 'UPI']),
+        by_mode: byMode,
         ageing,
       },
     };

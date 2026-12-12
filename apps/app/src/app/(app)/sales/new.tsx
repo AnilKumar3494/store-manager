@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
+import { paymentsBody, type PayRow } from '@/lib/salePayments';
 import { SalesForm, saleBody, saleLines, saleValues } from '@/lib/salesForm';
 import { colors, styles } from '@/lib/theme';
 import { Banner, Btn, Card, Screen, Txt, errText, today } from '@/lib/ui';
@@ -12,11 +13,12 @@ export default function SaleNew() {
   const qc = useQueryClient();
   const [v, set] = useValues(saleValues({ sale_date: today() }));
   const [lines, setLines] = useState(saleLines());
+  const [payments, setPayments] = useState<PayRow[]>([]); // payments received with the sale, saved with it
   const [error, setError] = useState('');
   const bad = useBadField(); // the field a refused save names turns red (on its line, for an item)
   const [short, setShort] = useState(''); // set when the save was refused because stock would go below zero
   const save = useMutation({
-    mutationFn: (override: boolean) => api('/sales', { body: { ...saleBody(v, lines), override } }),
+    mutationFn: (override: boolean) => api('/sales', { body: { ...saleBody(v, lines), payments: paymentsBody(payments), override } }),
     onSuccess: (rec) => {
       qc.invalidateQueries({ queryKey: ['sales'] });
       qc.invalidateQueries({ queryKey: ['stock'] });
@@ -32,7 +34,8 @@ export default function SaleNew() {
       <BadFieldContext.Provider value={bad.bad}>
         <Card style={styles.formCard}>
           <SalesForm values={v} onChange={(k, x) => { bad.clear(k); set(k, x); }}
-            lines={lines} onLines={(l) => { bad.clear(); setLines(l); }} />
+            lines={lines} onLines={(l) => { bad.clear(); setLines(l); }}
+            payments={payments} onPayments={(p) => { bad.clear(); setPayments(p); }} />
           {short ? (
             <Banner tone="warn">
               <Txt bold color={colors.warn}>{short}. Saving this sale would take stock below zero.</Txt>

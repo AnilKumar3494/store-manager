@@ -220,6 +220,8 @@ export const styles = StyleSheet.create({
   formCard: { gap: rem(space.md) },
   // one line of a sale (a product with its quantity and rate), boxed so the lines stay apart
   saleLine: { borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.md), padding: rem(space.md), gap: rem(space.md), backgroundColor: colors.rowAlt },
+  // a payment's title row ("Payment 1" ... Remove) on the new-sale form
+  payHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: rem(space.sm), flexWrap: 'wrap' },
   sectionTitle: { marginTop: rem(space.md) },
   // a section that folds away (Collapsible): the title row is the button, the summary sits at its right when closed
   collapse: { gap: rem(space.md) },

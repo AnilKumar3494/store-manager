@@ -30,7 +30,7 @@ const NOTE: Record<string, string> = {
   customers: 'One card per customer, biggest value first. Tap a customer to see their sales.',
   products: 'One card per product, biggest value first. Value before GST is after every discount; the round-off of a sale belongs to no product.',
   channels: 'Online, offline and wholesale sales, with what each sold.',
-  payments: 'What is paid and what is still owed. Partial sales count their balance. Age is the days since the sale.',
+  payments: 'What is paid and what is still owed. Partial sales count their balance. Age is the days since the sale. Payment type counts the money received of each type.',
   gst: 'Taxable value and GST per rate, from the priced items. One GST figure: no CGST / SGST / IGST split yet. Round-off is not taxed.',
 };
 
@@ -229,7 +229,7 @@ function PaymentGroups({ t }: { t: any }) {
       sub: (g: any) => `${plural(g.sales, 'sale')}${has(g.balance_due) ? ` · ${money(g.balance_due)} due` : ''}`,
       tone: (g: any) => (g.value ? statusTone(g.value) : undefined) },
     { title: 'By Payment Type', rows: t.by_mode, label: (v: any) => v ?? 'Not set', value: (g: any) => money(g.paid),
-      sub: (g: any) => `received on ${plural(g.sales, 'sale')}`, tone: () => undefined },
+      sub: (g: any) => `${plural(g.payments, 'payment')} on ${plural(g.sales, 'sale')}`, tone: () => undefined },
     { title: 'Age of What Is Owed', rows: t.ageing.map((a: any) => ({ ...a, value: a.label })), label: (v: any) => v,
       value: (g: any) => money(g.balance_due), sub: (g: any) => plural(g.sales, 'sale'),
       tone: (g: any) => (has(g.balance_due) && g.from > 30 ? (g.from > 90 ? 'bad' : 'warn') : undefined) },

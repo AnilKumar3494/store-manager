@@ -54,8 +54,8 @@ function partyLines(p: any): string[] {
     d.gstin && `GSTIN: ${d.gstin}`].filter(Boolean);
 }
 
-export function invoiceHtml({ sale, lines, customer, business, autoPrint }: {
-  sale: any; lines: any[]; customer: any; business: any; autoPrint?: boolean;
+export function invoiceHtml({ sale, lines, payments = [], customer, business, autoPrint }: {
+  sale: any; lines: any[]; payments?: any[]; customer: any; business: any; autoPrint?: boolean;
 }): string {
   const anyGst = lines.some((l) => Number(l.gst_pct) || Number(l.gst_amount));
   // a line's discount on the invoice = its own + its share of the sale's extra discount
@@ -87,15 +87,16 @@ export function invoiceHtml({ sale, lines, customer, business, autoPrint }: {
     ...(Number(sale.round_off) ? [['Round off', `${Number(sale.round_off) < 0 ? '- ' : '+ '}${rupees(Math.abs(Number(sale.round_off)))}`]] : []),
   ].map(([k, v]) => `<tr><td>${k}</td><td class="r">${v}</td></tr>`).join('');
 
-  // a part-paid sale: what was paid and what is still due, under the total
+  // the payments received, one row each ("Paid 9 Dec 2026 · Cash"), then what is still due, under the total
   const due = balanceDue(sale);
-  const paidRows = sale.payment_status === 'Partial' && sale.amount_paid != null
-    ? `<tr><td>Paid</td><td class="r">${rupees(sale.amount_paid)}</td></tr><tr><td><b>Balance due</b></td><td class="r"><b>${rupees(due)}</b></td></tr>`
-    : '';
+  const paidRows = payments.filter((p) => p.amount != null).map((p) =>
+    `<tr><td>Paid${p.paid_on ? ` ${day(p.paid_on)}` : ''}${p.mode ? ` · ${esc(p.mode)}` : ''}</td><td class="r">${rupees(p.amount)}</td></tr>`).join('')
+    + (sale.payment_status === 'Partial' && due ? `<tr><td><b>Balance due</b></td><td class="r"><b>${rupees(due)}</b></td></tr>` : '');
+  const modes = [...new Set(payments.map((p) => p.mode).filter(Boolean))].join(', ') || null;
 
   const meta = [
     ['Invoice no.', sale.invoice_no], ['Date', day(sale.sale_date ?? sale.day)],
-    ['Dispatch date', sale.dispatch_date ? day(sale.dispatch_date) : null], ['Channel', sale.channel], ['Payment', sale.payment_status], ['Paid by', sale.payment_mode],
+    ['Dispatch date', sale.dispatch_date ? day(sale.dispatch_date) : null], ['Channel', sale.channel], ['Payment', sale.payment_status], ['Paid by', modes],
   ].filter(([, v]) => v).map(([k, v]) => `<div><span class="muted">${k}</span> <b>${esc(v)}</b></div>`).join('');
 
   const seller = business
