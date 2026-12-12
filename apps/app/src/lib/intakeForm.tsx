@@ -2,12 +2,12 @@
 import React, { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { View } from 'react-native';
-import { GRADES, QUALITY_STATUSES, intakeDiff, intakeNet, intakeTotal } from '@oilstore/shared';
+import { GRADES, QUALITY_STATUSES, cleanNumber, intakeDiff, intakeNet, intakeTotal } from '@oilstore/shared';
 import { api } from './api';
 import { FormFields, useMasters, type FieldDef } from './form';
 import { Photos } from './photos';
 import { colors, styles } from './theme';
-import { Stat, Txt, dateStr, fmt, money, statusTone } from './ui';
+import { Stat, Txt, dateStr, fmt, money, statusTone, withLink } from './ui';
 
 /** Invoice or moisture photos of an intake entry (a photo with no kind is an invoice). */
 const IntakePhotos = (p: { intakeId?: string | number | null; kind: 'invoice' | 'moisture'; label: string; files: any[]; onChange: (f: any[]) => void }) => (
@@ -71,6 +71,13 @@ export function IntakeForm({ values, onChange, intakeId, files, onFiles }: {
   intakeId?: string | number | null; files: any[]; onFiles: (files: any[]) => void;
 }) {
   const { data: suppliers } = useMasters('supplier');
+  const { data: materials } = useMasters('material');
+  /** A raw material's market price per kg from Master data, as text for the form, or '' when it has none. */
+  const market = (materialId: any) => {
+    const n = cleanNumber(materials?.find((m) => same(m.id, materialId))?.data?.price);
+    return typeof n === 'number' ? String(n) : '';
+  };
+  const [rateFromMarket, setRateFromMarket] = useState(false); // the rate shown was filled from the market price
   // earlier entries, newest first, to copy from
   const { data: recent } = useQuery({ queryKey: ['intake', 'recent'], queryFn: () => api<any[]>('/intake'), staleTime: 60_000 });
   // fields this form filled in by itself, with the value it put there. A field the user changes leaves this list,
@@ -93,23 +100,39 @@ export function IntakeForm({ values, onChange, intakeId, files, onFiles }: {
       if (String(val) !== String(values[k] ?? '')) onChange(k, val);
       if (isSet(val)) auto.current[k] = val; else delete auto.current[k];
     };
+    if (key === 'rate_per_kg') setRateFromMarket(false);
+    // the rate: what this supplier charged last time, else the material's market price in Master data
+    const rateOf = (last: any, materialId: any) => {
+      const r = isSet(last?.rate_per_kg) ? last.rate_per_kg : market(materialId);
+      setRateFromMarket(!isSet(last?.rate_per_kg) && isSet(r));
+      return r;
+    };
     if (key === 'supplier_id') {
       const last = isSet(v) ? lastOf(v) : undefined;
       setCopied(last ?? null);
       // its village / city from master data first, else where it was last time
       const loc = suppliers?.find((s) => same(s.id, v))?.data?.location;
-      for (const k of FROM_SUPPLIER) fill(k, k === 'supplier_location' ? loc || last?.[k] : last?.[k]);
+      // the material the form ends up with: the user's own pick stays, else the one copied from the last entry
+      const ownMaterial = isSet(values.material_id) && !('material_id' in auto.current && same(auto.current.material_id, values.material_id));
+      const material = ownMaterial ? values.material_id : last?.material_id;
+      for (const k of FROM_SUPPLIER) {
+        fill(k, k === 'supplier_location' ? loc || last?.[k] : k === 'rate_per_kg' ? rateOf(last, material) : last?.[k]);
+      }
     }
-    if (key === 'material_id' && isSet(values.supplier_id)) {
-      // another material: its grade and rate from the last time it came from this supplier (none = cleared, if the form filled them)
-      const last = isSet(v) ? lastOf(values.supplier_id, v) : undefined;
-      for (const k of FROM_MATERIAL) fill(k, last?.[k]);
+    if (key === 'material_id') {
+      // another material: its grade and rate from the last time it came from this supplier (none = cleared, if the form
+      // filled them); no earlier entry gives a rate: the material's market price
+      const last = isSet(v) && isSet(values.supplier_id) ? lastOf(values.supplier_id, v) : undefined;
+      for (const k of FROM_MATERIAL) fill(k, k === 'rate_per_kg' ? rateOf(last, v) : last?.[k]);
     }
   };
   const supplierHint = copied
     ? `Copied from its last intake (${dateStr(copied.purchase_date ?? copied.created_at)}, ${copied.lot_no}). Change anything that is different.`
     : undefined;
-  const fields = supplierHint ? materialFields.map((f) => (f.key === 'supplier_id' ? { ...f, hint: supplierHint } : f)) : materialFields;
+  const rateHint = rateFromMarket && isSet(values.rate_per_kg) && 'rate_per_kg' in auto.current
+    ? withLink('Market price of this material', 'Change it in Master data > Raw Materials', '/masters?kind=material') : undefined;
+  const fields = materialFields.map((f) => (f.key === 'supplier_id' && supplierHint ? { ...f, hint: supplierHint }
+    : f.key === 'rate_per_kg' && rateHint ? { ...f, hint: rateHint } : f));
   const diff = intakeDiff(values);
   return (
     <>

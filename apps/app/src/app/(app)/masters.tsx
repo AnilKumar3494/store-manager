@@ -34,7 +34,11 @@ const topChips = MASTER_KINDS.flatMap((m) => {
 
 /** Extra fields per list, on top of Name. All optional. Lists not named here have only a name. */
 const extra: Record<string, FieldDef[]> = {
-  material: [{ key: 'unit', label: 'Unit', type: 'select', choices: choice(['kg', 'litre']) }, minStock],
+  material: [
+    { key: 'unit', label: 'Unit', type: 'select', choices: choice(['kg', 'litre']) }, minStock,
+    // what it costs to buy now: filled in as an intake entry's rate when the supplier has no earlier entry for it
+    { key: 'price', label: 'Market price (₹)', type: 'number', hint: 'Per kg, what it costs to buy now. Filled in as the rate on a new intake entry when the supplier has no earlier one.' },
+  ],
   product: [
     { key: 'unit', label: 'Unit', type: 'select', choices: choice(['litre', 'kg']) }, minStock,
     // these two let the Production form offer only the products that fit the batch's raw material
@@ -114,6 +118,12 @@ const materialCols = (products: any[] | undefined, stock: any[] | undefined): Co
       </View>
     );
   } },
+  { key: 'price', label: 'Market price', min: 7, render: (r) => {
+    const d = r.data ?? {};
+    return d.price !== '' && d.price != null
+      ? <Txt bold>{money(d.price)}<Txt muted> / {d.unit || 'kg'}</Txt></Txt>
+      : <Txt muted>Not set</Txt>;
+  } },
   { key: 'stock', label: 'In stock', min: 7, render: (r) => {
     const item = stock?.find((i) => i.item_key === rawKey(r.id));
     if (!stock) return <Txt muted>…</Txt>;
@@ -140,6 +150,10 @@ export default function Masters() {
   const [v, set, setAll] = useValues<Record<string, any>>({});
   const [error, setError] = useState('');
   const { data, error: loadError } = useMasters(kind, true);
+  // inactive items are hidden from the list until asked for (they are never deleted: records still use them)
+  const [showInactive, setShowInactive] = useState(false);
+  const inactive = (data ?? []).filter((x) => !x.active).length;
+  const rows = showInactive ? data : data?.filter((x) => x.active);
   const meta = MASTER_KINDS.find((k) => k.kind === kind)!;
   const single = meta.single; // "GST rate" keeps its capitals
   const fields: FieldDef[] = [{ key: 'name', label: 'Name' }, ...(extra[kind] ?? [])];
@@ -237,7 +251,13 @@ export default function Masters() {
         </Card>
       ) : null}
 
-      <DataList rows={loadError ? [] : data} onPress={open} empty={`No ${meta.label.toLowerCase()} yet.`} cols={kind === 'product' || kind === 'material' ? [
+      {inactive ? (
+        <View style={styles.badgeRow}>
+          <Chips value={showInactive ? 'all' : 'active'} onChange={(x) => setShowInactive(x === 'all')}
+            options={[{ value: 'active', label: 'Active' }, { value: 'all', label: `Show Inactive (${inactive})` }]} />
+        </View>
+      ) : null}
+      <DataList rows={loadError ? [] : rows} onPress={open} empty={`No ${meta.label.toLowerCase()} yet.`} cols={kind === 'product' || kind === 'material' ? [
         ...(kind === 'product' ? productCols(materials) : materialCols(products, stock)),
         { key: 'active', label: 'Status', render: (r) => (
           <Btn small kind={r.active ? 'ghost' : 'caution'} label={r.active ? 'Active' : 'Inactive'} onPress={() => toggle.mutate(r)} />) },
