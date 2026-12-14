@@ -27,8 +27,11 @@ export async function balanceOf(db: Db, itemKey: string): Promise<number> {
   return Number(r.rows[0].b);
 }
 
+/** Today in India as a SQL date. The database runs on UTC, so current_date would give the wrong day before 5:30 AM IST. */
+export const TODAY_INDIA = `(now() AT TIME ZONE 'Asia/Kolkata')::date`;
+
 /**
- * Add one ledger row, inside the caller's transaction. A per-item lock makes the
+ * Add one ledger row, inside the caller's transaction. A row with no date gets today's date in India. A per-item lock makes the
  * check-then-insert safe. Stock may not go below zero unless allowNegative. Returns the new row.
  */
 export async function postLedger(c: pg.PoolClient, e: LedgerEntry, allowNegative = false) {
@@ -39,7 +42,7 @@ export async function postLedger(c: pg.PoolClient, e: LedgerEntry, allowNegative
   }
   const r = await c.query(
     `INSERT INTO stock_ledger (entry_date, item_key, qty_delta, move_type, ref_table, ref_id, lot_id, batch_id, note, user_id)
-     VALUES (COALESCE($1::date, current_date),$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+     VALUES (COALESCE($1::date, ${TODAY_INDIA}),$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
     [e.entryDate ?? null, e.itemKey, e.qty, e.moveType, e.refTable ?? null, e.refId ?? null,
      e.lotId ?? null, e.batchId ?? null, e.note ?? null, e.userId ?? null],
   );

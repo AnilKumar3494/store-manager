@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MOVE_LABELS } from '@oilstore/shared';
+import { MOVE_LABELS, measuredZero } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { DraftBanner, hasDraft, useDraft } from '@/lib/drafts';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
@@ -58,6 +58,7 @@ export default function IntakeDetail() {
       <View style={styles.screenActions}>
         <Badge label={data.quality_status ?? 'No quality status'} tone={statusTone(data.quality_status)} />
         <Badge label={data.posted ? 'In stock' : 'Not in stock'} tone={data.posted ? 'ok' : 'neutral'} />
+        {measuredZero(data) ? <Badge label="Measured 0 kg" tone="warn" /> : null}
       </View>
 
       <DraftBanner draft={draft} />

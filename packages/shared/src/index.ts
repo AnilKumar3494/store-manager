@@ -107,6 +107,15 @@ export function intakeNet(r: any): number | null {
   return numOrNull(r?.net_kg) ?? numOrNull(r?.qty_kg);
 }
 
+/**
+ * Measured weight typed as 0 while a supplier weight above 0 is entered: then 0 kg goes into stock
+ * (0 counts as measured). Staff often mean "not weighed yet"; the app warns, nothing is changed or refused.
+ */
+export function measuredZero(r: any): boolean {
+  const net = cleanNumber(r?.net_kg), sup = cleanNumber(r?.qty_kg);
+  return net === 0 && typeof sup === 'number' && sup > 0;
+}
+
 /** Measured weight minus supplier weight. Null until both are entered. */
 export function intakeDiff(r: any): number | null {
   const measured = numOrNull(r?.net_kg), supplier = numOrNull(r?.qty_kg);

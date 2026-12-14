@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { intakeNet } from '@oilstore/shared';
+import { intakeNet, measuredZero } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { DraftLinks } from '@/lib/drafts';
 import { DateRange } from '@/lib/form';
-import { font } from '@/lib/theme';
+import { font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, DataList, Screen, Txt, dateStr, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
 
 export default function IntakeList() {
@@ -30,12 +30,16 @@ export default function IntakeList() {
     { key: 'total_value', label: 'Value', min: 5.5, align: 'right', render: (r) => <Txt>{money(r.total_value)}</Txt> },
     { key: 'quality_status', label: 'Quality', min: 6.5, render: (r) => (r.quality_status ? <Badge label={r.quality_status} tone={statusTone(r.quality_status)} /> : <Txt muted>-</Txt>) },
     { key: 'posted', label: 'Stock', min: 8, render: (r) => (
-      r.posted ? <Badge label="In stock" tone="ok" />
+      <View style={styles.badgeRow}>
+      {r.posted ? <Badge label="In stock" tone="ok" />
         // look only for now: later this sends a notification to the admin
         : r.quality_status === 'Needs review' ? (
           <Badge label="Request review" tone="info"
             onPress={() => setNotice(`Review of ${r.lot_name ?? r.lot_no ?? 'this entry'}: notifications to the admin are coming later. Nothing was sent.`)} />)
-        : <Badge label="Not in stock" />) },
+        : <Badge label="Not in stock" />}
+      {/* measured weight typed as 0 with a supplier weight: 0 kg went into stock, often meant as "not weighed yet" */}
+      {measuredZero(r) ? <Badge label="Measured 0 kg" tone="warn" /> : null}
+      </View>) },
   ];
 
   return (

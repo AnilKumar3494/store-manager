@@ -2,7 +2,7 @@
 import React, { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { View } from 'react-native';
-import { GRADES, QUALITY_STATUSES, cleanNumber, intakeDiff, intakeNet, intakeTotal } from '@oilstore/shared';
+import { GRADES, QUALITY_STATUSES, cleanNumber, intakeDiff, intakeNet, intakeTotal, measuredZero } from '@oilstore/shared';
 import { api } from './api';
 import { FormFields, useMasters, type FieldDef } from './form';
 import { Photos } from './photos';
@@ -44,11 +44,17 @@ export const weightFields: FieldDef[] = [
 
 const isSet = (v: any) => v != null && String(v).trim() !== '';
 
-/** The weight fields, saying under Measured weight when the supplier weight will be used instead. */
+/**
+ * The weight fields, saying under Measured weight when the supplier weight will be used instead,
+ * and warning (yellow, still saves) when a measured 0 would put 0 kg into stock.
+ */
 const weightFieldsFor = (values: Record<string, any>): FieldDef[] =>
-  isSet(values.qty_kg) && !isSet(values.net_kg)
-    ? weightFields.map((f) => (f.key === 'net_kg' ? { ...f, hint: 'Supplier weight will be used.' } : f))
-    : weightFields;
+  measuredZero(values)
+    ? weightFields.map((f) => (f.key === 'net_kg'
+      ? { ...f, warn: true, hint: '0 kg goes into stock. Leave it empty if it is not weighed yet: the supplier weight is then used.' } : f))
+    : isSet(values.qty_kg) && !isSet(values.net_kg)
+      ? weightFields.map((f) => (f.key === 'net_kg' ? { ...f, hint: 'Supplier weight will be used.' } : f))
+      : weightFields;
 
 // after the moisture photo
 export const qualityFields: FieldDef[] = [
