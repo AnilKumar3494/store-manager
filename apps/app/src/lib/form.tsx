@@ -41,6 +41,25 @@ export function useBadField() {
 
 const ADD_NEW = '__add_new__';
 
+/** A name as compared for "already in this list": case, spaces around it and doubled spaces inside ignored. */
+const nameKey = (x: any) => String(x ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * A yellow warning for a name typed into a master data list, or null: no name yet, or the same name already in the
+ * list (`items` = the whole list, inactive ones too; `exceptId` = the item being edited, which does not count).
+ * Only a warning: the name saves either way.
+ */
+export function nameWarning(name: any, items: any[] | undefined, exceptId?: number | null): string | null {
+  const key = nameKey(name);
+  if (!key) return 'No name yet. It still saves, but it will be hard to find in lists and dropdowns.';
+  const same = (items ?? []).filter((x) => x.id !== exceptId && nameKey(x.name) === key);
+  if (!same.length) return null;
+  const oldest = [...same].sort((x, y) => x.id - y.id); // the first one entered is the one people know
+  const first = oldest.find((x) => x.active) ?? oldest[0];
+  const more = same.length > 1 ? ` and ${same.length - 1} more` : '';
+  return `Already in this list: ${String(first.name).trim()}${first.active ? '' : ' (inactive)'}${more}`;
+}
+
 /**
  * A small window over the form to add an item to a master data list by name, without leaving the form
  * (nothing typed so far is lost). `data` is stored with it (e.g. a product's type). Details can be
@@ -53,6 +72,8 @@ function AddMaster({ kind, data, open, onClose, onAdded }: {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const single = MASTER_KINDS.find((k) => k.kind === kind)?.single ?? 'Item';
+  const { data: items } = useMasters(kind, true, open); // the whole list, inactive too: to warn about a name already in it
+  const warning = nameWarning(name, items);
   const close = () => { setName(''); setError(''); onClose(); };
   const save = useMutation({
     mutationFn: () => api('/masters', { body: { kind, name: name.trim(), data: data ?? {} } }),
@@ -74,8 +95,8 @@ function AddMaster({ kind, data, open, onClose, onAdded }: {
             {error ? <Banner tone="bad">{error}</Banner> : null}
             {/* in a grid like every form, so the field does not stretch to fill the window's height */}
             <View style={styles.formGrid}>
-              <Input label="Name" value={name} onChangeText={setName} autoFocus onSubmitEditing={add}
-                hint="Saved to Master data and picked here. Add more details there later." />
+              <Input label="Name" value={name} onChangeText={setName} autoFocus onSubmitEditing={add} warn={!!warning}
+                hint={warning ?? 'Saved to Master data and picked here. Add more details there later.'} />
             </View>
             <View style={styles.screenActions}>
               <Btn label="Add" loading={save.isPending} onPress={add} />
@@ -172,11 +193,12 @@ export function DateRange({ from, to, onChange }: { from: string; to: string; on
 }
 
 /** One master data list (e.g. 'supplier'). `all` also includes inactive items. */
-export function useMasters(kind: string, all = false) {
+export function useMasters(kind: string, all = false, enabled = true) {
   return useQuery({
     queryKey: ['masters', kind, all],
     queryFn: () => api<any[]>(`/masters?kind=${kind}${all ? '&all=1' : ''}`),
     staleTime: 60_000,
+    enabled,
   });
 }
 

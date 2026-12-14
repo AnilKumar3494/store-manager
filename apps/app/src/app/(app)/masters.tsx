@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { router, useLocalSearchParams } from 'expo-router';
-import { View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Pressable, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DEFAULT_GST_PCT, MASTER_GROUPS, MASTER_KINDS, PRODUCT_TYPES, rawKey } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { DraftBanner, DraftLinks, useDraft } from '@/lib/drafts';
-import { FormFields, useMasters, useValues, type FieldDef } from '@/lib/form';
+import { FormFields, nameWarning, useMasters, useValues, type FieldDef } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, Chips, DataList, Screen, Txt, errText, fmt, money, titleCase, type Col } from '@/lib/ui';
 
@@ -22,6 +22,9 @@ const addressFields: FieldDef[] = [
   { key: 'pin', label: 'PIN code', keyboard: 'number-pad' },
 ];
 const PARTY = ['supplier', 'customer', 'business'];
+
+/** One form value as compared for "changed": empty, null and missing are the same, 5 and '5' are the same. */
+const norm = (x: any) => (x == null ? '' : typeof x === 'object' ? JSON.stringify(x) : String(x));
 
 /** The group a list belongs to ('sales'), or null. */
 const groupOf = (kind: string): string | null => (MASTER_KINDS.find((m) => m.kind === kind) as any)?.group ?? null;
@@ -156,14 +159,24 @@ export default function Masters() {
   const rows = showInactive ? data : data?.filter((x) => x.active);
   const meta = MASTER_KINDS.find((k) => k.kind === kind)!;
   const single = meta.single; // "GST rate" keeps its capitals
-  const fields: FieldDef[] = [{ key: 'name', label: 'Name' }, ...(extra[kind] ?? [])];
+  // a yellow line under Name while it is empty or already in this list (inactive items too, the item itself left out)
+  const nameWarn = editing ? nameWarning(v.name, data, editing.id) : null;
+  const fields: FieldDef[] = [{ key: 'name', label: 'Name', hint: nameWarn ?? undefined, warn: !!nameWarn }, ...(extra[kind] ?? [])];
   const party = PARTY.includes(kind); // customers and suppliers: form in two sections, list shows phone and village / city
 
   const formOf = (item: any) => ({ name: item.name ?? '', ...(item.data ?? {}) });
+  // the form as it stood when editing began (a restored draft: as it stood when that draft began); a save sends only
+  // what differs from it, so a change someone else saved meanwhile to another field is not put back
+  const [from, setFrom] = useState<Record<string, any> | null>(null);
+  // "Make … inactive?" is being asked on this item (one at a time); anything else on the screen cancels it
+  const [asking, setAsking] = useState<number | null>(null);
+  useFocusEffect(useCallback(() => () => setAsking(null), [])); // leaving the screen cancels it
   const open = (item: any) => {
     setError('');
+    setAsking(null);
     setEditing(item);
     setAll(formOf(item));
+    setFrom(formOf(item));
   };
   useEffect(() => {
     if (!edit || !data) return;
@@ -175,29 +188,62 @@ export default function Masters() {
   // What is typed is kept until it is saved (lib/drafts), one draft per item (and one per list for a new one).
   // An item's base is how it stands in the list now, so a change made elsewhere since editing began is noticed.
   const current = editing?.id ? data?.find((x) => x.id === editing.id) ?? editing : editing;
+  // saved elsewhere while the form is open and nothing typed yet: the form follows the saved version
+  useEffect(() => {
+    if (!editing?.id || !current || !from || norm(v) !== norm(from)) return;
+    const now = formOf(current);
+    if (norm(now) !== norm(from)) { setAll(now); setFrom(now); }
+  }, [current]);
   const draft = useDraft({
     key: editing ? `master:${kind}:${editing.id ?? 'new'}` : null, check: !!editing?.id,
     label: editing?.id ? `${single}: ${current?.name ?? `#${editing.id}`}` : `New ${single}`,
     href: `/masters?kind=${kind}&edit=${editing?.id ?? 'new'}`,
     value: v, base: current ? formOf(current) : undefined,
-    apply: (x) => setAll(x),
+    apply: (x, b) => { setAll(x); setFrom(b); },
     onDiscard: () => setEditing(null),
   });
+  /** What the user changed since editing began: the name only if changed, in data only the changed keys ('' = cleared). */
+  const changes = () => {
+    const was = from ?? {};
+    const body: Record<string, any> = {};
+    const patch: Record<string, any> = {};
+    for (const k of new Set([...Object.keys(v), ...Object.keys(was)])) {
+      if (norm(v[k]) === norm(was[k])) continue;
+      if (k === 'name') body.name = v.name ?? '';
+      else patch[k] = v[k] ?? '';
+    }
+    if (Object.keys(patch).length) body.data = patch;
+    return body;
+  };
+  // "Keep My Changes" over a version someone else saved: fields not touched here take the saved version's values,
+  // and the changes count from that version
+  const kept = {
+    ...draft,
+    keep: () => {
+      if (!current || !from) return draft.keep();
+      const now = formOf(current);
+      const mine: Record<string, any> = { ...now };
+      for (const k of new Set([...Object.keys(v), ...Object.keys(from)])) if (norm(v[k]) !== norm(from[k])) mine[k] = v[k];
+      draft.keep();
+      setAll(mine);
+      setFrom(now);
+    },
+  };
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['masters'] });
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const { name, ...data } = v;
-      return editing?.id
-        ? api(`/masters/${editing.id}`, { method: 'PUT', body: { name, data: { ...editing.data, ...data } } })
-        : api('/masters', { body: { kind, name, data } });
+      if (!editing?.id) return api('/masters', { body: { kind, name, data } });
+      const body = changes();
+      return Object.keys(body).length ? api(`/masters/${editing.id}`, { method: 'PUT', body }) : null; // nothing changed: nothing sent
     },
     onSuccess: () => { draft.clear(); refresh(); setEditing(null); },
     onError: (e) => setError(errText(e)),
   });
   const toggle = useMutation({
     mutationFn: (item: any) => api(`/masters/${item.id}`, { method: 'PUT', body: { active: !item.active } }),
-    onSuccess: refresh,
+    onSuccess: () => { setAsking(null); refresh(); },
     onError: (e) => setError(errText(e)),
   });
 
@@ -213,7 +259,25 @@ export default function Masters() {
     .filter(([, x]) => x !== '' && x != null)
     .map(([k, x]) => { const f = fields.find((d) => d.key === k); return `${f?.label ?? k}: ${shown(f, x)}`; }).join(' · ') || '-';
 
-  const pick = (k: string) => { setKind(k); setEditing(null); setError(''); };
+  const pick = (k: string) => { setKind(k); setEditing(null); setError(''); setAsking(null); };
+  // Active asks first (inline, under the row), Inactive switches straight back
+  const status: Col = { key: 'active', label: 'Status', render: (r) => (
+    // inactive in caution yellow, so it stands out from the active ones
+    <Btn small kind={r.active ? 'ghost' : 'caution'} label={r.active ? 'Active' : 'Inactive'}
+      onPress={() => { setError(''); if (r.active) setAsking(r.id); else toggle.mutate(r); }} />) };
+  const ask = (r: any) => (asking === r.id && r.active ? (
+    // a tap on the question must not open the item
+    <Pressable onPress={() => {}}>
+      <Banner tone="warn">
+        <Txt bold color={colors.warn}>Make {r.name ? String(r.name).trim() : 'this item'} inactive?</Txt>
+        <Txt color={colors.warn}>It will no longer be offered in forms. Records that use it keep it.</Txt>
+        <View style={styles.screenActions}>
+          <Btn small kind="caution" label="Make Inactive" loading={toggle.isPending} onPress={() => toggle.mutate(r)} />
+          <Btn small kind="ghost" label="Cancel" onPress={() => setAsking(null)} />
+        </View>
+      </Banner>
+    </Pressable>
+  ) : null);
 
   return (
     // opening an item (or + Add) scrolls up to the form, which sits at the top
@@ -234,7 +298,7 @@ export default function Masters() {
       {editing ? (
         <Card style={styles.formCard}>
           <Txt bold>{titleCase(editing.id ? `Edit ${single}` : `New ${single}`)}</Txt>
-          <DraftBanner draft={draft} />
+          <DraftBanner draft={kept} />
           {error ? <Banner tone="bad">{error}</Banner> : null}
           {party ? (
             <>
@@ -253,23 +317,20 @@ export default function Masters() {
 
       {inactive ? (
         <View style={styles.badgeRow}>
-          <Chips value={showInactive ? 'all' : 'active'} onChange={(x) => setShowInactive(x === 'all')}
+          <Chips value={showInactive ? 'all' : 'active'} onChange={(x) => { setShowInactive(x === 'all'); setAsking(null); }}
             options={[{ value: 'active', label: 'Active' }, { value: 'all', label: `Show Inactive (${inactive})` }]} />
         </View>
       ) : null}
-      <DataList rows={loadError ? [] : rows} onPress={open} empty={`No ${meta.label.toLowerCase()} yet.`} cols={kind === 'product' || kind === 'material' ? [
+      <DataList rows={loadError ? [] : rows} onPress={open} detail={ask} empty={`No ${meta.label.toLowerCase()} yet.`} cols={kind === 'product' || kind === 'material' ? [
         ...(kind === 'product' ? productCols(materials) : materialCols(products, stock)),
-        { key: 'active', label: 'Status', render: (r) => (
-          <Btn small kind={r.active ? 'ghost' : 'caution'} label={r.active ? 'Active' : 'Inactive'} onPress={() => toggle.mutate(r)} />) },
+        status,
       ] : [
         { key: 'name', label: 'Name', flex: 2, primary: true, render: (r) => <Txt bold>{r.name ?? `#${r.id}`}</Txt> },
         ...(party ? [
           { key: 'phone', label: 'Phone', render: (r: any) => <Txt muted>{r.data?.phone || '-'}</Txt> },
           { key: 'location', label: 'Village / City', render: (r: any) => <Txt muted>{r.data?.location || '-'}</Txt> },
         ] : [{ key: 'details', label: 'Details', flex: 2, render: (r: any) => <Txt muted>{details(r)}</Txt> }]),
-        { key: 'active', label: 'Status', render: (r) => (
-          // inactive in caution yellow, so it stands out from the active ones; tapping switches it
-          <Btn small kind={r.active ? 'ghost' : 'caution'} label={r.active ? 'Active' : 'Inactive'} onPress={() => toggle.mutate(r)} />) },
+        status,
       ]} />
     </Screen>
   );
