@@ -2,12 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ADJUST_KINDS, ADJUST_REASONS, MOVE_LABELS } from '@oilstore/shared';
+import { ADJUST_KINDS, ADJUST_REASONS, MOVE_LABELS, splitCount } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { DraftBanner, useDraft } from '@/lib/drafts';
 import { BadFieldContext, FormFields, useBadField, useValues, type Choice, type FieldDef } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
-import { Banner, Btn, Card, Screen, Txt, errText, fmt, stockLevel, today, type StockLevel, type Tone } from '@/lib/ui';
+import { Banner, Btn, Card, Screen, Txt, dateLong, errText, fmt, stockLevel, today, type StockLevel, type Tone } from '@/lib/ui';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 
@@ -78,11 +78,24 @@ export default function StockAdjust() {
   const held = lot ? lot.balance : item?.balance; // what the system holds of the thing being counted
   const typed = String(v.qty).trim() === '' ? NaN : Number(v.qty);
   let qtyHint = v.kind ? 'Enter the quantity without a sign' : 'No kind chosen: use a minus sign to remove stock';
+  const lotName = (id: number | null) => (id == null ? 'Stock not tied to a lot' : lots.find((l) => l.lot_id === id)?.short_name ?? `Lot #${id}`);
   if (count) {
+    const diff = held == null || !Number.isFinite(typed) ? NaN : Math.round((typed - held) * 1000) / 1000;
     qtyHint = held == null ? 'Type what you counted; the difference is worked out for you'
       // what the system holds is in the pill above
-      : Number.isFinite(typed) ? `Difference to be saved: ${signed(Math.round((typed - held) * 1000) / 1000)} ${unit}` : 'Type what you counted.';
+      : !Number.isFinite(diff) ? 'Type what you counted.'
+      : !diff ? 'Matches the stock: nothing to save.'
+      : `Difference to be saved: ${signed(diff)} ${unit}`;
+    // the whole item counted (no lot picked) while it has lots: say how the difference is shared out before it is saved
+    if (!lot && lots.length && diff) {
+      const parts = splitCount(diff, lots, Number(item?.unassigned ?? 0));
+      qtyHint = diff > 0
+        ? `Over by ${fmt(diff, 3)} ${unit}: added as stock not tied to a lot (which lot it came from is not known).`
+        : `Short by ${fmt(-diff, 3)} ${unit}, taken from:\n${parts.map((p) => `· ${lotName(p.lot_id)}: ${signed(p.qty)} ${unit}`).join('\n')}`;
+      if (v.date && v.date !== today()) qtyHint += `\nWorked out from today's stock; on saving it is worked out again from the stock on ${dateLong(v.date)}.`;
+    }
   }
+  const later = !!v.date && String(v.date) > today(); // dated after today
 
   // how much there is of the item (or the lot), and what this adjustment leaves, as a coloured pill
   let level: StockLevel | null = null;
@@ -107,7 +120,8 @@ export default function StockAdjust() {
         detailTone: (Number(l.balance) > 0 ? 'ok' : 'bad') as Tone })) }] : []),
     { key: 'kind', label: 'Kind', type: 'chips', choices: KINDS },
     { key: 'qty', label: `${count ? 'Counted quantity' : 'Quantity'}${unit ? ` (${unit})` : ''}`, type: 'number', hint: qtyHint, stock: level },
-    { key: 'date', label: 'Date', type: 'date', hint: 'Empty = today' },
+    { key: 'date', label: 'Date', type: 'date', warn: later,
+      hint: later ? 'This date is after today: it will not count in the stock until that day.' : 'Empty = today' },
     { key: 'reason', label: 'Reason', type: 'chips', choices: REASONS },
     { key: 'note', label: 'Note', type: 'multiline' },
   ];
@@ -123,10 +137,16 @@ export default function StockAdjust() {
       if (!res.saved) { setDone({ tone: 'info', text: res.message }); return; }
       qc.invalidateQueries({ queryKey: ['stock'] });
       const name = item?.name ?? res.row.item_key;
+      const rows: any[] = res.rows ?? [res.row];
+      // a whole-item count shared out over lots: one line per lot
+      const split = rows.length > 1 || (!lot && rows[0].lot_id != null)
+        ? ` (${rows.map((r) => `${lotName(r.lot_id)}: ${signed(r.qty_delta)} ${unit}`.trim()).join(', ')})` : '';
       setDone({
         tone: 'ok',
-        text: `Saved: ${MOVE_LABELS[res.row.move_type] ?? res.row.move_type}, ${name} ${signed(res.row.qty_delta)} ${unit}. `
-          + `Stock is now ${fmt(res.balance, 3)} ${unit}.${res.override ? ' Saved below zero by your confirmation.' : ''}`,
+        text: `Saved: ${count ? 'Stock count' : MOVE_LABELS[res.row.move_type] ?? res.row.move_type}, ${name} ${signed(res.qty ?? res.row.qty_delta)} ${unit}${split}. `
+          + (res.later ? `Dated ${dateLong(res.row.entry_date)}: it counts from that day, so today's stock stays ${fmt(res.balance, 3)} ${unit}.`
+            : `Stock is now ${fmt(res.balance, 3)} ${unit}.`)
+          + (res.override ? ' Saved below zero by your confirmation.' : ''),
       });
       const after = { ...v, qty: '', reason: '', note: '' };
       draft.clear(); setLeft(after); setAll(after);

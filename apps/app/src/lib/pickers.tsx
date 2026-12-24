@@ -16,6 +16,8 @@ export interface PickerProps {
   now?: boolean;
   /** Why the last save was refused for this field (shown in red). */
   error?: string;
+  /** The hint is a caution, shown in yellow. */
+  warn?: boolean;
 }
 
 type Mode = 'date' | 'time';
@@ -30,7 +32,7 @@ const toDate = (mode: Mode, value?: string | null): Date => {
   return d;
 };
 
-function PickerField({ mode, label, hint, value, onChange, now, error }: PickerProps & { mode: Mode }) {
+function PickerField({ mode, label, hint, value, onChange, now, error, warn }: PickerProps & { mode: Mode }) {
   const [open, setOpen] = useState(false); // iOS only; Android opens a system dialog
   const pick = (d: Date) => onChange(mode === 'date' ? toYmd(d) : toHm(d));
 
@@ -45,7 +47,7 @@ function PickerField({ mode, label, hint, value, onChange, now, error }: PickerP
   };
 
   return (
-    <Field label={label} hint={hint} error={error}>
+    <Field label={label} hint={hint} error={error} warn={warn}>
       <View style={styles.pickerRow}>
         <Pressable onPress={press} style={[styles.pickerBox, styles.pickerPad, styles.fill]}>
           <Txt color={value ? colors.text : colors.placeholder}>{value || (mode === 'date' ? 'Select date' : 'Select time')}</Txt>

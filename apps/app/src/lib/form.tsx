@@ -219,7 +219,7 @@ export interface FieldDef {
   master?: string;    // for type 'master': which list, e.g. 'supplier'. On a 'select': adds "+ Add new…" for that list
   addData?: Record<string, any>; // stored with an item added through "+ Add new…" (e.g. a product's type)
   hint?: React.ReactNode;
-  warn?: boolean;     // the hint is a caution, shown in yellow (text fields)
+  warn?: boolean;     // the hint is a caution, shown in yellow (text and date fields)
   placeholder?: string;
   now?: boolean;      // for type 'time': a "Now" button that fills in the device's current time
   keyboard?: KeyboardTypeOptions; // for text fields: which keypad a phone opens (the value stays plain text)
@@ -238,7 +238,7 @@ export function FormFields({ fields, values, onChange, pairs }: {
     const v = values[f.key] ?? '';
     const set = (x: any) => onChange(f.key, x);
     const error = bad.field === f.key ? bad.text : undefined;
-    if (f.type === 'date') return <DateField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} error={error} />;
+    if (f.type === 'date') return <DateField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} error={error} warn={f.warn} />;
     if (f.type === 'time') return <TimeField key={f.key} label={f.label} hint={f.hint} value={v} onChange={set} now={f.now} error={error} />;
     if (f.type === 'master') return <MasterSelect key={f.key} kind={f.master ?? ''} label={f.label} hint={f.hint} value={v} onChange={set} error={error} />;
     if (f.type === 'chips') return <ChipField key={f.key} label={f.label} hint={f.hint} value={v} choices={f.choices ?? []} onChange={set} error={error} />;

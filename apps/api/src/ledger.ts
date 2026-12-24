@@ -21,23 +21,34 @@ export interface LedgerEntry {
   entryDate?: string | null;
 }
 
-/** Closing balance of an item = sum of its ledger rows. */
-export async function balanceOf(db: Db, itemKey: string): Promise<number> {
-  const r = await db.query(`SELECT COALESCE(SUM(qty_delta),0) AS b FROM stock_ledger WHERE item_key=$1`, [itemKey]);
-  return Number(r.rows[0].b);
-}
-
 /** Today in India as a SQL date. The database runs on UTC, so current_date would give the wrong day before 5:30 AM IST. */
 export const TODAY_INDIA = `(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 
 /**
+ * Balance of an item = sum of its rows dated up to a day: today in India when no day is given.
+ * Rows dated after that day (typed with a later date) do not count yet.
+ */
+export async function balanceOf(db: Db, itemKey: string, asOf?: string | null): Promise<number> {
+  const r = await db.query(
+    `SELECT COALESCE(SUM(qty_delta),0) AS b FROM stock_ledger WHERE item_key=$1 AND entry_date <= COALESCE($2::date, ${TODAY_INDIA})`,
+    [itemKey, asOf ?? null]);
+  return Number(r.rows[0].b);
+}
+
+/**
  * Add one ledger row, inside the caller's transaction. A row with no date gets today's date in India. A per-item lock makes the
- * check-then-insert safe. Stock may not go below zero unless allowNegative. Returns the new row.
+ * check-then-insert safe. Stock may not go below zero unless allowNegative: a removal is checked against the stock dated up
+ * to the later of today and its own date, so a row dated today or earlier cannot use stock that is dated later, and a
+ * row dated later may use what is dated before it. Returns the new row.
  */
 export async function postLedger(c: pg.PoolClient, e: LedgerEntry, allowNegative = false) {
   await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [e.itemKey]);
   if (e.qty < 0 && !allowNegative) {
-    const bal = await balanceOf(c, e.itemKey);
+    const r = await c.query(
+      `SELECT COALESCE(SUM(qty_delta),0) AS b FROM stock_ledger
+        WHERE item_key=$1 AND entry_date <= GREATEST(COALESCE($2::date, ${TODAY_INDIA}), ${TODAY_INDIA})`,
+      [e.itemKey, e.entryDate ?? null]);
+    const bal = Number(r.rows[0].b);
     if (bal + e.qty < 0) throw new InsufficientStock(e.itemKey, bal, -e.qty);
   }
   const r = await c.query(

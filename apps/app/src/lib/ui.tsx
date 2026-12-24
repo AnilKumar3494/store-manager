@@ -45,6 +45,8 @@ export const toYmd = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-
 export const toHm = (d: Date) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 export const today = () => toYmd(new Date());
 export const dateStr = (v: any) => (v ? String(v).slice(0, 10) : '-');
+/** "13 Nov 2026" from YYYY-MM-DD. */
+export const dateLong = (v: any) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : '-');
 export const dateTime = (v: any) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
 
 /** Text. `size` is in rem; use the `font` tokens from theme. */

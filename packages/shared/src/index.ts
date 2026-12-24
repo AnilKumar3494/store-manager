@@ -93,6 +93,36 @@ export const ADJUST_KINDS = [
   { value: 'add', label: 'Add stock' },
 ];
 
+/**
+ * How a whole-item stock count (no lot picked) is split over the item's lots, so the lots keep adding up to the item.
+ * diff = counted - held. A surplus is one row not tied to a lot (nobody knows which purchase it came from).
+ * A shortfall is taken first from stock not tied to a lot (while that is above zero), then from the lots in the
+ * order given (oldest first), never taking a lot below zero; what is still left over is a row not tied to a lot.
+ * When stock not tied to a lot is below zero (stock taken out earlier without saying from which lot), a shortfall
+ * also takes that much from the oldest lots and brings "not tied to a lot" back up to zero, so after a count the lots
+ * show what is really there. Returns the rows to save: { lot_id (null = no lot), qty } signed, lot rows first;
+ * they always add up to diff.
+ */
+export function splitCount(diff: number, lots: { lot_id: number; balance: number }[], unassigned: number) {
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  diff = r3(diff);
+  if (!diff) return [];
+  if (diff > 0) return [{ lot_id: null as number | null, qty: diff }];
+  const owed = Math.max(-unassigned, 0); // an earlier minus not tied to a lot
+  let need = r3(-diff + owed);
+  const loose = r3(Math.min(Math.max(unassigned, 0), need)); // taken from stock not tied to a lot
+  need = r3(need - loose);
+  const rows: { lot_id: number | null; qty: number }[] = [];
+  for (const l of lots) {
+    if (need <= 0) break;
+    const take = r3(Math.min(Math.max(l.balance, 0), need));
+    if (take > 0) { rows.push({ lot_id: l.lot_id, qty: -take }); need = r3(need - take); }
+  }
+  const rest = r3(owed - loose - need); // the row not tied to a lot: what the lots could not cover, less the minus cleared
+  if (rest) rows.push({ lot_id: null, qty: rest });
+  return rows;
+}
+
 /** Usual reasons for a stock adjustment, offered as chips. Free text is still possible. */
 export const ADJUST_REASONS = ['Spillage', 'Wet / moisture', 'Pests', 'Leak', 'Spoiled', 'Count difference'];
 
@@ -146,7 +176,8 @@ export function yieldPct(output: any, input: any): number | null {
 }
 
 /**
- * A number as people type it: "15%", "₹1,200", "Rs. 67", "945 kg", "1,20,000" all give a number.
+ * A number as people type it: "15%", "₹1,200", "Rs. 67", "945 kg", "5 L", "5 litres", "1,20,000" all give a number.
+ * A unit at the end (kg, kilos, l, lt, ltr, litre(s), liter(s)) is only dropped, never converted.
  * Commas are taken only as thousands separators (Indian 1,20,000 or 1,200,000), so "12,5" is NOT read
  * as 12.5 or 125: it stays text and is refused. Anything else that is not a plain decimal number
  * (two dots, "1e3", "0x10", "12-15", words) is returned unchanged, also to be refused.
@@ -156,7 +187,7 @@ export function cleanNumber(v: any): any {
   if (v === null || v === undefined || v === '' || typeof v === 'number') return v;
   let s = String(v).trim().replace(/\s+/g, '');
   if (s === '') return '';
-  s = s.replace(/^(₹|rs\.?|inr)/i, '').replace(/(%|kgs?|kilos?)$/i, '');
+  s = s.replace(/^(₹|rs\.?|inr)/i, '').replace(/(%|kgs?|kilos?|l|lts?|ltrs?|litres?|liters?)$/i, '');
   if (s.includes(',')) {
     if (!/^-?(\d{1,3}(,\d{3})+|\d{1,2}(,\d{2})*,\d{3})(\.\d+)?$/.test(s)) return v;
     s = s.replace(/,/g, '');

@@ -29,15 +29,17 @@ const status = (r: any) => {
 };
 
 const qty = (n: number, unit: string) => `${fmt(n, 3)} ${unit}`.trim();
+/** "+1 kg dated later": rows typed with a date after today, not counted in today's stock yet. */
+const laterText = (n: number, unit: string) => `${n > 0 ? '+' : ''}${qty(n, unit)} dated later`;
 const adjustUrl = (itemKey: string, lotId?: number) =>
   `/stock/adjust?item_key=${encodeURIComponent(itemKey)}${lotId != null ? `&lot_id=${lotId}` : ''}`;
 
 /** The lines of an item's breakdown: one per lot, or the lots added up by grade or by supplier. */
-function splitLines(item: any, split: string): { key: string; name: string; note?: string; balance: number; lotId?: number }[] {
+function splitLines(item: any, split: string): { key: string; name: string; note?: string; balance: number; lotId?: number; later?: number }[] {
   const lots: any[] = item.lots ?? [];
   if (split === 'lot') {
     return lots.map((l) => ({
-      key: `lot${l.lot_id}`, name: l.short_name, lotId: l.lot_id, balance: l.balance,
+      key: `lot${l.lot_id}`, name: l.short_name, lotId: l.lot_id, balance: l.balance, later: l.later,
       note: `${l.lot_no ? `${l.lot_no} · ` : ''}received ${qty(l.received, item.unit)}`,
     }));
   }
@@ -66,6 +68,7 @@ function Breakdown({ item, split, onSplit }: { item: any; split: string; onSplit
                 <View style={[styles.detailName, l.lotId != null && styles.detailNameLong]}>
                   <Txt>{l.name}</Txt>
                   {l.note ? <Txt muted size={font.xs}>{l.note}</Txt> : null}
+                  {l.later ? <Txt muted size={font.xs}>{laterText(l.later, item.unit)}</Txt> : null}
                 </View>
                 <View style={styles.detailValue}>
                   <Txt bold color={l.balance < 0 ? colors.danger : undefined}>{qty(l.balance, item.unit)}</Txt>
@@ -89,6 +92,11 @@ function Breakdown({ item, split, onSplit }: { item: any; split: string; onSplit
           </View>
         </>
       ) : item.group === 'raw' ? <Txt muted size={font.sm}>No lots in stock for this material.</Txt> : null}
+      {item.later ? (
+        <Txt muted size={font.sm}>
+          {laterText(item.later, item.unit)}: typed with a date after today, so not in the closing stock until that day. See View history.
+        </Txt>
+      ) : null}
       <View style={styles.screenActions}>
         <Btn small label="View history" onPress={() => router.navigate(`/stock/ledger?item_key=${encodeURIComponent(item.item_key)}` as any)} />
         <Btn small kind="ghost" label="Adjust" onPress={() => router.navigate(adjustUrl(item.item_key) as any)} />
@@ -114,13 +122,16 @@ export default function Stock() {
     ...(filter === 'all' || filter === 'low' ? [{ key: 'group', label: 'Type', render: (r: any) => (
       <Txt muted>{r.group === 'raw' ? 'Raw Material' : 'Finished Goods'}</Txt>) }] : []),
     { key: 'balance', label: 'Closing stock', align: 'right', render: (r) => (
-      <Txt bold color={r.balance < 0 ? colors.danger : undefined}>{qty(r.balance, r.unit)}</Txt>) },
+      <View style={styles.cellEnd}>
+        <Txt bold color={r.balance < 0 ? colors.danger : undefined}>{qty(r.balance, r.unit)}</Txt>
+        {r.later ? <Txt muted size={font.xs}>{laterText(r.later, r.unit)}</Txt> : null}
+      </View>) },
     { key: 'min_stock', label: 'Minimum level', align: 'right', render: (r) => <Txt muted>{r.min_stock == null ? '-' : qty(r.min_stock, r.unit)}</Txt> },
     { key: 'low', label: 'Status', render: status },
   ];
 
   return (
-    <Screen title="Stock" subtitle="Closing stock = the sum of every movement of the item. Tap an item to see what it is made up of."
+    <Screen title="Stock" subtitle="Closing stock = the sum of every movement of the item dated up to today. Tap an item to see what it is made up of."
       actions={<Btn label="Damage / adjustment" onPress={() => router.navigate('/stock/adjust' as any)} />}>
       <DraftLinks prefixes={['adjust:']} />
       <Chips options={FILTERS} value={filter} onChange={setFilter} />

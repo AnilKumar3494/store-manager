@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
+import { View } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { INTAKE_REF, MOVE_LABELS, SALE_REF } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { DateRange } from '@/lib/form';
-import { colors, font } from '@/lib/theme';
-import { Banner, Btn, Card, DataList, KV, Screen, Txt, dateStr, dateTime, errText, fmt, type Col } from '@/lib/ui';
+import { colors, font, styles } from '@/lib/theme';
+import { Badge, Banner, Btn, Card, DataList, KV, Screen, Txt, dateStr, dateTime, errText, fmt, type Col } from '@/lib/ui';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 
@@ -13,7 +14,10 @@ const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 const OPENS: Record<string, string> = { [INTAKE_REF]: '/intake', batches: '/production', [SALE_REF]: '/sales' };
 
 const cols: Col[] = [
-  { key: 'entry_date', label: 'Date', primary: true, render: (r) => <Txt bold>{dateStr(r.entry_date)}</Txt> },
+  { key: 'entry_date', label: 'Date', primary: true, render: (r) => (
+    // a row typed with a date after today is listed, but not in today's closing stock yet
+    r.later ? <View style={styles.badgeRow}><Txt bold>{dateStr(r.entry_date)}</Txt><Badge label="Dated Later" tone="warn" /></View>
+      : <Txt bold>{dateStr(r.entry_date)}</Txt>) },
   { key: 'move_type', label: 'Movement', flex: 1.5, render: (r) => <Txt>{MOVE_LABELS[r.move_type] ?? r.move_type}</Txt> },
   { key: 'qty_delta', label: 'Quantity', align: 'right', render: (r) => (
     <Txt bold color={r.qty_delta < 0 ? colors.danger : colors.ok}>{signed(r.qty_delta)}</Txt>) },
@@ -49,8 +53,10 @@ export default function StockLedger() {
       {data ? (
         <Card>
           <KV label={from ? `Opening stock (before ${from})` : 'Opening stock'} value={`${fmt(data.opening, 3)} ${unit}`} />
-          <KV label={to ? `Closing stock (end of ${to})` : 'Closing stock'} value={`${fmt(data.closing, 3)} ${unit}`} />
+          <KV label={to ? `Closing stock (end of ${to})` : 'Closing stock (today)'} value={`${fmt(data.closing, 3)} ${unit}`} />
+          {data.later ? <KV label="Dated after today" value={`${data.later > 0 ? '+' : ''}${fmt(data.later, 3)} ${unit}`} /> : null}
           <Txt muted size={font.sm}>Newest first. Rows are never changed or removed; a correction is a new row.</Txt>
+          {data.later ? <Txt muted size={font.sm}>Rows dated after today are listed but not counted in today's stock until that day.</Txt> : null}
         </Card>
       ) : null}
       <DataList rows={error ? [] : data?.rows} cols={cols} empty="No movements in this period."
