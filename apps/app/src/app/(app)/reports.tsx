@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { useShowMore } from '@/lib/paging';
 import { DateRange } from '@/lib/form';
 import { SalesReports } from '@/lib/salesReports';
@@ -73,6 +74,7 @@ const missing = (text: string) => <Txt size={font.sm} color={colors.warn}>{text}
 
 /** Output value, seed cost and margin of one batch, or why one is missing (as on the batch's Value card). */
 function BatchMoney({ r }: { r: any }) {
+  if (!('output_value' in r)) return null; // a manager is sent no money (dev-logins)
   const hasOut = has(r.oil_litres) || has(r.cake_kg);
   const out = !hasOut ? '-' : r.unpriced && !Number(r.output_value) ? 'No price set' : money(r.output_value);
   const seed = !has(r.input_qty_kg) ? '-' : r.uncosted ? (r.lot_id == null ? 'No source lot' : 'The lot has no rate') : money(r.seed_cost);
@@ -88,6 +90,7 @@ function BatchMoney({ r }: { r: any }) {
 
 /** Output value, seed cost and margin of a group of batches (a Ganuga, a bull). */
 function GroupMoney({ r }: { r: any }) {
+  if (!('output_value' in r)) return null;
   const left = r.batches - r.margin_batches;
   return (
     <View>
@@ -103,6 +106,7 @@ function GroupMoney({ r }: { r: any }) {
 
 /** The grey note under the money tiles: what the figures use, and how many batches are left out and why. */
 function MoneyNote({ t }: { t: any }) {
+  if (!('output_value' in t)) return null;
   const left = [
     t.unpriced_batches ? `${fmt(t.unpriced_batches, 0)} ${t.unpriced_batches === 1 ? 'batch has' : 'batches have'} oil or oil cake with no selling price` : null,
     t.uncosted_batches ? `${fmt(t.uncosted_batches, 0)} ${t.uncosted_batches === 1 ? 'batch has' : 'batches have'} no source lot or no lot rate` : null,
@@ -310,7 +314,7 @@ function WastageCard({ r, totals }: { r: any; totals: any }) {
 }
 
 /** Output value, seed cost and margin tiles, with the note under them. */
-const MoneyTiles = ({ t }: { t: any }) => (
+const MoneyTiles = ({ t }: { t: any }) => (!('output_value' in t) ? null : (
   <>
     <View style={styles.statRow}>
       <Stat wide label="Output value" value={money(t.output_value)} />
@@ -319,7 +323,7 @@ const MoneyTiles = ({ t }: { t: any }) => (
     </View>
     <MoneyNote t={t} />
   </>
-);
+));
 
 /** The totals tiles of one view. */
 function Totals({ view, t }: { view: string; t: any }) {
@@ -400,9 +404,11 @@ const NOTE: Record<string, string> = {
 };
 
 export default function Reports() {
-  // Sales opens first (the user, 2026-12-05); ?tab=production opens Production, ?tab=sales or none Sales
+  // Sales opens first (the user, 2026-12-05); ?tab=production opens Production, ?tab=sales or none Sales.
+  // A manager sees only Production, without money and without Product-wise (dev-logins).
+  const { isAdmin } = useAuth();
   const params = useLocalSearchParams<{ tab?: string }>();
-  const tab = params.tab === 'production' ? 'production' : 'sales';
+  const tab = !isAdmin || params.tab === 'production' ? 'production' : 'sales';
   const setTab = (t: string) => router.setParams({ tab: t === 'production' ? 'production' : undefined, view: undefined });
   const [view, setView] = useState('batches');
   // one date range for both tabs; empty = everything
@@ -412,7 +418,7 @@ export default function Reports() {
     queryKey: ['reports', view, from, to],
     queryFn: () => api<{ rows: any[]; totals: any }>(`/reports/${view}?from=${from}&to=${to}`),
     staleTime: 0,
-    enabled: tab === 'production', // the Sales tab fetches its own
+    enabled: tab === 'production' && (isAdmin || view !== 'products'), // the Sales tab fetches its own
   });
   const rows = error ? [] : data?.rows;
   // 50 cards at a time (the totals cover every row); a new view or new dates start again from 50
@@ -427,11 +433,11 @@ export default function Reports() {
   return (
     <Screen title="Reports" subtitle={tab === 'sales'
       ? 'Sales and production reports. Leave the dates empty to see everything.'
-      : 'Sales and production reports. Leave the dates empty to see everything. Empty draft batches are left out.'}>
-      <Tabs options={TABS} value={tab} onChange={setTab} />
+      : `${isAdmin ? 'Sales and production' : 'Production'} reports. Leave the dates empty to see everything. Empty draft batches are left out.`}>
+      {isAdmin ? <Tabs options={TABS} value={tab} onChange={setTab} /> : null}
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
       {tab === 'sales' ? <SalesReports from={from} to={to} /> : <>
-      <Chips options={VIEWS} value={view} onChange={setView} />
+      <Chips options={isAdmin ? VIEWS : VIEWS.filter((v) => v.value !== 'products')} value={view} onChange={setView} />
       <Txt muted size={font.sm}>{NOTE[view]}</Txt>
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       {data && !error ? <Totals view={view} t={data.totals} /> : null}

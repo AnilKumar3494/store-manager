@@ -66,6 +66,7 @@ export const size = {
   reportCard: 20, metricBasis: 4.25, meter: 0.375,
   // tiles holding money (₹12,97,758.58) need more room than a quantity
   statWideMin: 11.5, metricWideBasis: 6.5,
+  loginCard: 24, // the sign-in box
 };
 /** Chart sizes (rem). chartMin: narrowest chart card, so two sit side by side only when both have room. */
 export const chart = {
@@ -316,6 +317,11 @@ export const styles = StyleSheet.create({
   traceHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: rem(space.sm) },
   // extra source lots of a batch: each lot with its kg, a boxed line like a sale item
   extraLot: { borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.md), padding: rem(space.md), gap: rem(space.sm), backgroundColor: colors.rowAlt },
+  // logins (dev-logins)
+  loginPage: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: rem(space.lg) },
+  loginCard: { width: '100%', maxWidth: rem(size.loginCard), gap: rem(space.md) },
+  sidebarUser: { marginTop: 'auto', paddingTop: rem(space.md), borderTopWidth: 1, borderTopColor: colors.sidebarMuted, gap: rem(space.xs) },
+  sidebarLink: { paddingVertical: rem(space.xs) },
 });
 
 /**

@@ -2,11 +2,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Pressable, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { DEFAULT_GST_PCT, MASTER_GROUPS, MASTER_KINDS, PRODUCT_TYPES, rawKey } from '@oilstore/shared';
+import { ADMIN_KEYS, ADMIN_KINDS, DEFAULT_GST_PCT, MASTER_GROUPS, MASTER_KINDS, PRODUCT_TYPES, rawKey } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { DraftBanner, DraftLinks, useDraft } from '@/lib/drafts';
 import { FormFields, nameWarning, useMasters, useValues, type FieldDef } from '@/lib/form';
-import { colors, styles } from '@/lib/theme';
+import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, Chips, DataList, Input, Screen, Txt, errText, fmt, money, titleCase, type Col } from '@/lib/ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
@@ -174,14 +175,20 @@ export default function Masters() {
   const single = meta.single; // "GST rate" keeps its capitals
   // a yellow line under Name while it is empty or already in this list (inactive items too, the item itself left out)
   const nameWarn = editing ? nameWarning(v.name, data, editing.id) : null;
-  const fields: FieldDef[] = [{ key: 'name', label: 'Name', hint: nameWarn ?? undefined, warn: !!nameWarn }, ...(extra[kind] ?? [])];
+  // a manager sees prices and GST in the lists but cannot change them, nor the sales setup lists, nor active /
+  // inactive (dev-logins; the server refuses them too). A save sends only what changed, so the stored values stay.
+  const { isAdmin } = useAuth();
+  const locked = !isAdmin && ADMIN_KINDS.includes(kind);
+  const fields: FieldDef[] = [{ key: 'name', label: 'Name', hint: nameWarn ?? undefined, warn: !!nameWarn },
+    ...(extra[kind] ?? []).filter((f) => isAdmin || !ADMIN_KEYS.includes(f.key))];
+  const hiddenKeys = !isAdmin && (extra[kind] ?? []).some((f) => ADMIN_KEYS.includes(f.key));
   const party = PARTY.includes(kind); // customers and suppliers: form in two sections, list shows phone and village / city
 
   const formOf = (item: any) => ({ name: item.name ?? '', ...(item.data ?? {}) });
   // the form as it stood when editing began (a restored draft: as it stood when that draft began); a save sends only
   // what differs from it, so a change someone else saved meanwhile to another field is not put back
   const [from, setFrom] = useState<Record<string, any> | null>(null);
-  // "Make … inactive?" is being asked on this item (one at a time); anything else on the screen cancels it
+  // "Make … inactive?" / "Make … active again?" is being asked on this item (one at a time); anything else on the screen cancels it
   const [asking, setAsking] = useState<number | null>(null);
   useFocusEffect(useCallback(() => () => setAsking(null), [])); // leaving the screen cancels it
   const open = (item: any) => {
@@ -273,29 +280,45 @@ export default function Masters() {
     .map(([k, x]) => { const f = fields.find((d) => d.key === k); return `${f?.label ?? k}: ${shown(f, x)}`; }).join(' · ') || '-';
 
   const pick = (k: string) => { setKind(k); setEditing(null); setError(''); setAsking(null); };
-  // Active asks first (inline, under the row), Inactive switches straight back
+  // Both ways ask first (inline, under the row): Active -> "Make … inactive?", Inactive -> "Make … active again?"
   const status: Col = { key: 'active', label: 'Status', render: (r) => (
     // inactive in caution yellow, so it stands out from the active ones
+    !isAdmin ? <Badge label={r.active ? 'Active' : 'Inactive'} tone={r.active ? 'ok' : 'warn'} /> : (
     <Btn small kind={r.active ? 'ghost' : 'caution'} label={r.active ? 'Active' : 'Inactive'}
-      onPress={() => { setError(''); if (r.active) setAsking(r.id); else toggle.mutate(r); }} />) };
-  const ask = (r: any) => (asking === r.id && r.active ? (
-    // a tap on the question must not open the item
-    <Pressable onPress={() => {}}>
-      <Banner tone="warn">
-        <Txt bold color={colors.warn}>Make {r.name ? String(r.name).trim() : 'this item'} inactive?</Txt>
-        <Txt color={colors.warn}>It will no longer be offered in forms. Records that use it keep it.</Txt>
-        <View style={styles.screenActions}>
-          <Btn small kind="caution" label="Make Inactive" loading={toggle.isPending} onPress={() => toggle.mutate(r)} />
-          <Btn small kind="ghost" label="Cancel" onPress={() => setAsking(null)} />
-        </View>
-      </Banner>
-    </Pressable>
-  ) : null);
+      onPress={() => { setError(''); setAsking(r.id); }} />)) };
+  const ask = (r: any) => {
+    if (asking !== r.id) return null;
+    const name = r.name ? String(r.name).trim() : 'this item';
+    return (
+      // a tap on the question must not open the item
+      <Pressable onPress={() => {}}>
+        {r.active ? (
+          <Banner tone="warn">
+            <Txt bold color={colors.warn}>Make {name} inactive?</Txt>
+            <Txt color={colors.warn}>It will no longer be offered in forms. Records that use it keep it.</Txt>
+            <View style={styles.screenActions}>
+              <Btn small kind="caution" label="Make Inactive" loading={toggle.isPending} onPress={() => toggle.mutate(r)} />
+              <Btn small kind="ghost" label="Cancel" onPress={() => setAsking(null)} />
+            </View>
+          </Banner>
+        ) : (
+          <Banner tone="ok">
+            <Txt bold color={colors.ok}>Make {name} active again?</Txt>
+            <Txt color={colors.ok}>It will be offered in forms and dropdowns again.</Txt>
+            <View style={styles.screenActions}>
+              <Btn small label="Make Active" loading={toggle.isPending} onPress={() => toggle.mutate(r)} />
+              <Btn small kind="ghost" label="Cancel" onPress={() => setAsking(null)} />
+            </View>
+          </Banner>
+        )}
+      </Pressable>
+    );
+  };
 
   return (
     // opening an item (or + Add) scrolls up to the form, which sits at the top
     <Screen title="Master data" subtitle="The lists other forms pick from. Nothing is required." scrollTop={editing}
-      actions={<Btn label={`+ Add ${single}`} onPress={() => open({})} />}>
+      actions={locked ? undefined : <Btn label={`+ Add ${single}`} onPress={() => open({})} />}>
       {/* lists in a group (e.g. Sales) share one chip; a second row picks the list inside it */}
       <Chips value={groupOf(kind) ?? kind} onChange={(k) => pick(MASTER_GROUPS[k] ? MASTER_KINDS.find((m) => groupOf(m.kind) === k)!.kind : k)}
         options={topChips} />
@@ -305,6 +328,7 @@ export default function Masters() {
       ) : null}
 
       {loadError ? <Banner tone="bad">{errText(loadError)}</Banner> : null}
+      {locked ? <Txt muted size={font.sm}>Only an admin can change this list.</Txt> : null}
       {error && !editing ? <Banner tone="bad">{error}</Banner> : null}
       {!editing ? <DraftLinks prefixes={[`master:${kind}:`]} /> : null}
 
@@ -321,6 +345,7 @@ export default function Masters() {
               <FormFields fields={addressFields} values={v} onChange={set} pairs />
             </>
           ) : <FormFields fields={fields} values={v} onChange={set} />}
+          {hiddenKeys ? <Txt muted size={font.sm}>Prices and GST are set by an admin.</Txt> : null}
           <View style={styles.screenActions}>
             <Btn label="Save" loading={save.isPending} onPress={() => { setError(''); save.mutate(); }} />
             <Btn label="Cancel" kind="ghost" onPress={draft.discard} />
@@ -340,7 +365,7 @@ export default function Masters() {
         {search.trim() && listed ? <Txt muted>{`${fmt(rows?.length ?? 0)} of ${fmt(listed.length)}`}</Txt> : null}
         {search ? <Btn small kind="ghost" label="Clear" onPress={() => setSearch('')} /> : null}
       </View>
-      <DataList rows={loadError ? [] : rows} onPress={open} detail={ask}
+      <DataList rows={loadError ? [] : rows} onPress={locked ? undefined : open} detail={ask}
         empty={search.trim() && listed?.length ? `No ${meta.label.toLowerCase()} match "${search.trim()}".` : `No ${meta.label.toLowerCase()} yet.`}
         cols={kind === 'product' || kind === 'material' ? [
         ...(kind === 'product' ? productCols(materials) : materialCols(products, stock)),

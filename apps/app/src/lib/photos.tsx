@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { Image, Linking, Platform, Pressable, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { api, apiBase } from './api';
+import { api, apiBase, withToken } from './api';
 import { styles } from './theme';
 import { Banner, Btn, Field, errText } from './ui';
 
@@ -66,7 +66,7 @@ export function Photos({ base, owner, ownerId, kind, fallback = kind, label, hin
       {mine.length ? (
         <View style={styles.photoRow}>
           {mine.map((f) => {
-            const url = `${apiBase()}${base}/${f.id}`;
+            const url = withToken(`${apiBase()}${base}/${f.id}`);
             return (
               <View key={f.id} style={styles.photoBox}>
                 <Pressable onPress={() => Linking.openURL(url)}>

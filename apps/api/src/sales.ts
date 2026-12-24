@@ -9,6 +9,7 @@ import { postLedger } from './ledger.js';
 import { invoiceHtml } from './invoice.js';
 import { afterDayId, limitOf, pageOf } from './paging.js';
 import { fgLots, withBatches } from './fgLots.js';
+import { currentUser, whoOf } from './auth.js';
 
 // payment_status, payment_mode and amount_paid are not taken from the body: the server works them out from the
 // sale's payments (sale_payments, syncPayments below)
@@ -308,7 +309,7 @@ export function salesRoutes(app: FastifyInstance) {
     const keys = [...new Set([...lines.filter((l: any) => l.product_id != null).map((l: any) => `fg:${l.product_id}`),
       ...ledger.rows.map((r) => r.item_key).filter((k: string) => k.startsWith('fg:'))])];
     const batch_stock = keys.length ? Object.fromEntries(await fgLots(pool, { keys, exceptSale: id })) : {};
-    return { ...rec, lines, ledger: ledger.rows, payments: await paymentsOf(pool, id), batch_stock };
+    return { ...rec, lines, ledger: ledger.rows, payments: await paymentsOf(pool, id), batch_stock, who: await whoOf(pool, ['sales'], id) };
   });
 
   // The invoice as a printable page (A4). ?print=1 opens the browser's print window by itself (Save as PDF there).
@@ -397,7 +398,7 @@ export function salesRoutes(app: FastifyInstance) {
       if (!p) return reply.code(404).send({ error: 'Payment not found' });
       let rec = (await c.query(`SELECT * FROM sales WHERE id=$1 FOR UPDATE`, [p.sale_id])).rows[0];
       if (!p.removed_at) {
-        const gone = (await c.query(`UPDATE sale_payments SET removed_at = now() WHERE id=$1 RETURNING *`, [pid])).rows[0];
+        const gone = (await c.query(`UPDATE sale_payments SET removed_at = now(), removed_by = $2 WHERE id=$1 RETURNING *`, [pid, currentUser()?.id ?? null])).rows[0];
         rec = await syncPayments(c, rec);
         await audit(c, undefined, 'remove payment', 'sale_payments', pid, p, { ...gone, payment_status: rec.payment_status, amount_paid: rec.amount_paid });
       }

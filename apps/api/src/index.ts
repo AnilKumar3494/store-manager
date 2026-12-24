@@ -12,9 +12,11 @@ import { salesRoutes } from './sales.js';
 import { reviewRoutes } from './reviews.js';
 import { salesReportRoutes } from './salesReports.js';
 import { traceRoutes } from './trace.js';
+import { authRoutes } from './auth.js';
 import { InsufficientStock } from './ledger.js';
 
-const app = Fastify({ logger: true });
+// trustProxy: the hosts (Render) put the visitor's address in X-Forwarded-For; used for the sign-in records
+const app = Fastify({ logger: true, trustProxy: true });
 // Browsers only allow GET/HEAD/POST across origins unless the others are listed here
 await app.register(cors, { origin: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] });
 
@@ -38,6 +40,7 @@ app.setErrorHandler((err: any, _req, reply) => {
   reply.code(err.statusCode ?? 500).send({ error: err.message ?? 'Server error' });
 });
 
+authRoutes(app); // first: every route below needs a signed-in user
 masterRoutes(app);
 intakeRoutes(app);
 stockRoutes(app);

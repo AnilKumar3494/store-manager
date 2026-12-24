@@ -9,6 +9,16 @@ export function apiBase(): string {
   return `http://${host ?? 'localhost'}:3000`;
 }
 
+// The signed-in device's token (lib/auth.tsx keeps it on the device and sets it here). Sent with every request.
+let token: string | null = null;
+export const setToken = (t: string | null) => { token = t; };
+export const getToken = () => token;
+/** A link opened outside api() (a picture, the printable invoice in a new tab) carries the token in the address. */
+export const withToken = (url: string) => (token ? `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}` : url);
+// lib/auth.tsx listens: a 401 means the device is signed out (expired, signed out elsewhere, password reset)
+const signedOut = new Set<() => void>();
+export const onSignedOut = (f: () => void) => { signedOut.add(f); return () => { signedOut.delete(f); }; };
+
 export class ApiError extends Error {
   constructor(public status: number, public data: any) {
     super(data?.error ?? `Request failed (${status})`);
@@ -20,13 +30,17 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   try {
     res = await fetch(apiBase() + path, {
       method: opts.method ?? (opts.body ? 'POST' : 'GET'),
-      headers: opts.body ? { 'content-type': 'application/json' } : undefined, // no body, no content type (the server refuses an empty JSON body)
+      headers: { // no body, no content type (the server refuses an empty JSON body)
+        ...(opts.body ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     });
   } catch {
     throw new ApiError(0, { error: 'Cannot reach the server. Check your connection and try again.' });
   }
   const data = await res.json().catch(() => null);
+  if (res.status === 401 && token && !path.startsWith('/auth/login')) signedOut.forEach((f) => f());
   if (!res.ok) throw new ApiError(res.status, data);
   return data as T;
 }

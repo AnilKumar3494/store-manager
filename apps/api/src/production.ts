@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { BATCH_STATUSES, batchLots, batchMinutes, fgKey, rawKey, yieldPct, cleanNumber } from '@oilstore/shared';
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
+import { whoOf } from './auth.js';
 import { postLedger } from './ledger.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
 import { attachFiles, fileRoutes, filesOf, type FileSpec } from './files.js';
@@ -275,7 +276,7 @@ export function productionRoutes(app: FastifyInstance) {
     const names = extraIds.length ? (await pool.query(
       `SELECT i.id, ${LOT_NAME} AS lot_name, i.lot_no FROM intake i ${LOT_JOINS} WHERE i.id = ANY($1)`, [extraIds])).rows : [];
     return {
-      ...rec, ledger: ledger.rows, files: await filesOf(BATCH_FILES, id),
+      ...rec, ledger: ledger.rows, files: await filesOf(BATCH_FILES, id), who: await whoOf(pool, ['batches'], id),
       extra_lot_names: Object.fromEntries(names.map((n) => [n.id, n.lot_name ?? n.lot_no ?? `Lot #${n.id}`])),
     };
   });

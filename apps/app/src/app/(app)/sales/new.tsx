@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { SaveAnyway } from '@/lib/auth';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { DraftBanner, useDraft } from '@/lib/drafts';
 import { newPayment, paymentsBody, type PayRow } from '@/lib/salePayments';
@@ -54,7 +55,7 @@ export default function SaleNew() {
             <Banner tone="warn">
               <Txt bold color={colors.warn}>{short}. Saving this sale would take stock below zero.</Txt>
               <View style={styles.screenActions}>
-                <Btn small kind="danger" label="Save anyway" loading={save.isPending} onPress={() => submit(true)} />
+                <SaveAnyway loading={save.isPending} onPress={() => submit(true)} />
                 <Btn small kind="ghost" label="Cancel" onPress={() => setShort('')} />
               </View>
             </Banner>

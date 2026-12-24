@@ -42,11 +42,29 @@ function persist(now = false) {
 const flush = () => { if (timer) persist(true); };
 
 const fp = (x: any) => JSON.stringify(x ?? null);
-const put = (key: string, e: Entry) => { drafts = { ...drafts, [key]: e }; persist(); changed(); };
-const drop = (key: string) => { if (!(key in drafts)) return; const { [key]: _, ...rest } = drafts; drafts = rest; persist(); changed(); };
+// Drafts belong to the person signed in on the device (dev-logins): each is stored as "<user id>|<key>", so on a shared
+// tablet one person never sees another's unsaved entry. Drafts kept before logins go to the first person to sign in.
+let owner = '';
+const own = (key: string) => `${owner}|${key}`;
+export function setDraftOwner(userId: string | number | null) {
+  owner = userId == null ? '' : String(userId);
+  if (owner) {
+    const old = Object.keys(drafts).filter((k) => !k.includes('|'));
+    if (old.length) {
+      const next = { ...drafts };
+      for (const k of old) { if (!(own(k) in next)) next[own(k)] = next[k]; delete next[k]; }
+      drafts = next;
+      persist();
+    }
+  }
+  changed();
+}
+const get = (key: string): Entry | undefined => drafts[own(key)];
+const put = (key: string, e: Entry) => { drafts = { ...drafts, [own(key)]: e }; persist(); changed(); };
+const drop = (key: string) => { const k = own(key); if (!(k in drafts)) return; const { [k]: _, ...rest } = drafts; drafts = rest; persist(); changed(); };
 
 /** Is a draft kept for this key? A detail screen asks before it fills its form from the server. */
-export const hasDraft = (key: string | null | undefined) => !!key && key in drafts;
+export const hasDraft = (key: string | null | undefined) => !!key && own(key) in drafts;
 
 // the browser's own "Leave site?" prompt while any open form has unsaved changes
 const unsaved = new Set<string>();
@@ -85,7 +103,7 @@ export function useDraft<T>({ key, label, href, value, base, apply, check, onDis
   // opening (or another key): put back a kept draft
   useEffect(() => {
     if (!key || !has || !hydrated || readyFor === key) return;
-    const e = drafts[key];
+    const e = get(key);
     if (e) { apply(e.value, e.base ?? base); setRestored(key); } else setRestored(null);
     quiet.current = null;
     setReadyFor(key);
@@ -96,11 +114,11 @@ export function useDraft<T>({ key, label, href, value, base, apply, check, onDis
     if (!key || !has || readyFor !== key) return;
     if (quiet.current !== null) { if (fv === quiet.current) return; quiet.current = null; }
     if (fv === fb) { drop(key); return; }
-    const was = drafts[key];
+    const was = get(key);
     put(key, { value, base: was ? was.base : base, at: new Date().toISOString(), label, href });
   }, [key, fv, fb, readyFor, label, href]);
 
-  const kept = key && readyFor === key ? drafts[key] : undefined;
+  const kept = key && readyFor === key ? get(key) : undefined;
   const dirty = !!kept;
   // the record changed on the server since editing began (looked at on opening and whenever it reloads)
   const serverChanged = !!(check && kept && has && fp(kept.base) !== fb);
@@ -162,7 +180,8 @@ export function DraftBanner({ draft }: { draft: Draft }) {
 /** A line naming the unsaved entries whose key starts with one of `prefixes`, each a link to its form. */
 export function DraftLinks({ prefixes }: { prefixes: string[] }) {
   useDrafts();
-  const list = Object.entries(drafts).filter(([k]) => prefixes.some((p) => k.startsWith(p)))
+  const list = Object.entries(drafts).filter(([k]) => k.startsWith(`${owner}|`)).map(([k, e]) => [k.slice(owner.length + 1), e] as [string, Entry])
+    .filter(([k]) => prefixes.some((p) => k.startsWith(p)))
     .sort((a, b) => b[1].at.localeCompare(a[1].at));
   if (!list.length) return null;
   return (

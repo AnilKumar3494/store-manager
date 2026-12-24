@@ -48,6 +48,16 @@ export const dateStr = (v: any) => (v ? String(v).slice(0, 10) : '-');
 /** "13 Nov 2026" from YYYY-MM-DD. */
 export const dateLong = (v: any) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { dateStyle: 'medium' }) : '-');
 export const dateTime = (v: any) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
+/**
+ * Who saved a record (dev-logins), from `who` on a detail response: " by Ravi · last changed by Asha, 24 Dec 2026, 3:10 pm".
+ * Saves made before logins have no name: " (before logins)".
+ */
+export function savedBy(who: any) {
+  if (!who) return '';
+  const first = who.created_by ? ` by ${who.created_by}` : ' (before logins)';
+  const last = who.changed_at ? ` · last changed by ${who.changed_by ?? 'someone before logins'}, ${dateTime(who.changed_at)}` : '';
+  return first + last;
+}
 
 /** Text. `size` is in rem; use the `font` tokens from theme. */
 /** Where a production batch stands, as a pill: Open (amber), Closed (green) or Draft (grey). */

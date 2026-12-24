@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ADJUST_KINDS, ADJUST_REASONS, MOVE_LABELS, splitCount } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { SaveAnyway } from '@/lib/auth';
 import { DraftBanner, useDraft } from '@/lib/drafts';
 import { BadFieldContext, FormFields, useBadField, useValues, type Choice, type FieldDef } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
@@ -180,7 +181,7 @@ export default function StockAdjust() {
             Saving would take stock below zero.
           </Txt>
           <View style={styles.screenActions}>
-            <Btn small kind="danger" label="Save anyway" loading={save.isPending} onPress={() => submit(true)} />
+            <SaveAnyway loading={save.isPending} onPress={() => submit(true)} />
             <Btn small kind="ghost" label="Cancel" onPress={() => setShort(null)} />
           </View>
         </Banner>

@@ -4,12 +4,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MOVE_LABELS, measuredZero } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { SaveAnyway } from '@/lib/auth';
 import { DraftBanner, hasDraft, useDraft } from '@/lib/drafts';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { IntakeForm, intakeValues } from '@/lib/intakeForm';
 import { LotTrace } from '@/lib/fgLots';
 import { colors, styles } from '@/lib/theme';
-import { Badge, Banner, Btn, Card, DataList, Screen, Txt, dateStr, dateTime, errText, fmt, statusTone, type Col } from '@/lib/ui';
+import { Badge, Banner, Btn, Card, DataList, Screen, Txt, dateStr, dateTime, errText, fmt, statusTone, type Col, savedBy } from '@/lib/ui';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 
@@ -55,7 +56,7 @@ export default function IntakeDetail() {
 
   return (
     <Screen title={data.lot_name ?? 'Intake entry'}
-      subtitle={`${data.lot_no ?? `#${data.id}`} · entered ${dateTime(data.created_at)}`} actions={back}>
+      subtitle={`${data.lot_no ?? `#${data.id}`} · entered ${dateTime(data.created_at)}${savedBy(data.who)}`} actions={back}>
       <View style={styles.screenActions}>
         <Badge label={data.quality_status ?? 'No quality status'} tone={statusTone(data.quality_status)} />
         <Badge label={data.posted ? 'In stock' : 'Not in stock'} tone={data.posted ? 'ok' : 'neutral'} />
@@ -69,7 +70,7 @@ export default function IntakeDetail() {
         <Banner tone="warn">
           <Txt bold color={colors.warn}>{short}. Some of this stock has already been used, so this change would take stock below zero.</Txt>
           <View style={styles.screenActions}>
-            <Btn small kind="danger" label="Save anyway" loading={save.isPending} onPress={() => submit(true)} />
+            <SaveAnyway loading={save.isPending} onPress={() => submit(true)} />
             <Btn small kind="ghost" label="Cancel" onPress={() => setShort('')} />
           </View>
         </Banner>

@@ -4,12 +4,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MOVE_LABELS } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { SaveAnyway } from '@/lib/auth';
 import { DraftBanner, hasDraft, useDraft } from '@/lib/drafts';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { ProductionForm, batchBody, productionValues } from '@/lib/productionForm';
 import { BatchTrace, QualityBadge } from '@/lib/fgLots';
 import { colors, font, styles } from '@/lib/theme';
-import { Badge, Banner, BatchStatus, Btn, Card, DataList, KV, Screen, Txt, dateTime, errText, fmt, money, withLink, type Col } from '@/lib/ui';
+import { Badge, Banner, BatchStatus, Btn, Card, DataList, KV, Screen, Txt, dateTime, errText, fmt, money, withLink, type Col, savedBy } from '@/lib/ui';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 
@@ -29,6 +30,7 @@ function ItemName({ r }: { r: any }) {
 
 /** The money of one batch: output value, seed cost and margin, or why one cannot be worked out. */
 function BatchValue({ b }: { b: any }) {
+  if (!('output_value' in b)) return null; // a manager is sent no money (dev-logins)
   const has = (v: any) => v != null && Number(v) !== 0;
   const hasOut = has(b.oil_litres) || has(b.cake_kg);
   const missing = [has(b.oil_litres) && b.oil_price == null && 'oil', has(b.cake_kg) && b.cake_price == null && 'oil cake'].filter(Boolean);
@@ -98,7 +100,7 @@ export default function ProductionDetail() {
 
   return (
     <Screen title={`${data.batch_name ?? data.batch_no ?? `#${data.id}`} · ${data.ganuga_name ?? 'No ganuga'}`}
-      subtitle={`${data.batch_no ?? `#${data.id}`} · entered ${dateTime(data.created_at)}`} actions={back}>
+      subtitle={`${data.batch_no ?? `#${data.id}`} · entered ${dateTime(data.created_at)}${savedBy(data.who)}`} actions={back}>
       <View style={styles.screenActions}>
         <BatchStatus status={data.status} />
         <Badge label={posted ? 'In stock' : 'Not in stock'} tone={posted ? 'ok' : 'neutral'} />
@@ -114,7 +116,7 @@ export default function ProductionDetail() {
         <Banner tone="warn">
           <Txt bold color={colors.warn}>{short}. This change would take stock below zero.</Txt>
           <View style={styles.screenActions}>
-            <Btn small kind="danger" label="Save anyway" loading={save.isPending} onPress={() => submit(true)} />
+            <SaveAnyway loading={save.isPending} onPress={() => submit(true)} />
             <Btn small kind="ghost" label="Cancel" onPress={() => setShort('')} />
           </View>
         </Banner>

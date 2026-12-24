@@ -389,3 +389,15 @@ export function batchLots(b: { lot_id?: any; input_qty_kg?: any; extra_lots?: an
   const main = { lot_id: b?.lot_id == null || b.lot_id === '' ? null : Number(b.lot_id), kg: Math.round(kg * 1000) / 1000 };
   return [...(main.kg ? [main] : []), ...extras] as { lot_id: number | null; kg: number }[];
 }
+
+// ---- Logins and roles (dev-logins) ----
+/** admin: everything (approvals, users, money, sales reports, stock below zero, prices); manager: the day-to-day work. */
+export const ROLES = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'manager', label: 'Manager' },
+] as const;
+export type Role = (typeof ROLES)[number]['value'];
+export const roleLabel = (r: string | null | undefined) => ROLES.find((x) => x.value === r)?.label ?? (r ? String(r) : 'Not set');
+/** Master data only an admin may change: these lists, these keys in an item's data, and active / inactive. */
+export const ADMIN_KINDS = ['business', 'discount', 'gst'];
+export const ADMIN_KEYS = ['price', 'gst_pct'];

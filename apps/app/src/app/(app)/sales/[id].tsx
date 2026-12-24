@@ -4,13 +4,14 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MOVE_LABELS, REVIEW_STATUSES, balanceDue } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { SaveAnyway } from '@/lib/auth';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { DraftBanner, useDraft } from '@/lib/drafts';
 import { InvoiceActions } from '@/lib/invoice';
 import { ChangeSummary, SalesForm, newLine, saleBody, saleLines, saleValues, type SaleLine } from '@/lib/salesForm';
 import { SaleTrace } from '@/lib/fgLots';
 import { colors, font, styles } from '@/lib/theme';
-import { Badge, Banner, Btn, Card, DataList, GoTo, Input, Screen, Txt, dateTime, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
+import { Badge, Banner, Btn, Card, DataList, GoTo, Input, Screen, Txt, dateTime, errText, fmt, money, statusTone, type Col, savedBy } from '@/lib/ui';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 /** "13 Nov 2026" from YYYY-MM-DD. */
@@ -106,7 +107,7 @@ export default function SaleDetail() {
   const modes = [...new Set((data.payments ?? []).map((p: any) => p.mode).filter(Boolean))].join(', ');
   return (
     <Screen title={`${data.invoice_no ?? `Sale #${data.id}`} · ${data.customer_name ?? 'No customer'}`}
-      subtitle={`${day(data.day)} · entered ${dateTime(data.created_at)}`} actions={back}>
+      subtitle={`${day(data.day)} · entered ${dateTime(data.created_at)}${savedBy(data.who)}`} actions={back}>
       <View style={styles.screenActions}>
         <Badge label={final ? 'Final' : 'Not final'} tone={final ? 'info' : 'neutral'} />
         <Badge label={data.payment_status ?? 'Payment not set'} tone={statusTone(data.payment_status)} />
@@ -139,7 +140,7 @@ export default function SaleDetail() {
         <Banner tone="warn">
           <Txt bold color={colors.warn}>{short}. This change would take stock below zero.</Txt>
           <View style={styles.screenActions}>
-            <Btn small kind="danger" label="Save anyway" loading={save.isPending} onPress={() => submit(true)} />
+            <SaveAnyway loading={save.isPending} onPress={() => submit(true)} />
             <Btn small kind="ghost" label="Cancel" onPress={() => setShort('')} />
           </View>
         </Banner>

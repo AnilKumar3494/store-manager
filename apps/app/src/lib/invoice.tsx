@@ -8,12 +8,12 @@ import * as Sharing from 'expo-sharing';
 // expo-sharing may read. A file moved with the newer File / Paths API was refused there
 // ("Not allowed to read file under given URL").
 import * as FileSystem from 'expo-file-system/legacy';
-import { apiBase } from './api';
+import { withToken, apiBase } from './api';
 import { styles } from './theme';
 import { Banner, Btn } from './ui';
 
 const page = async (id: number | string) => {
-  const res = await fetch(`${apiBase()}/sales/${id}/invoice`);
+  const res = await fetch(withToken(`${apiBase()}/sales/${id}/invoice`));
   if (!res.ok) throw new Error('Could not load the invoice. Check your connection and try again.');
   return res.text();
 };

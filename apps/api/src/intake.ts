@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
 import { INTAKE_REF, intakeNet, intakeTotal, rawKey, cleanNumber } from '@oilstore/shared';
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
+import { whoOf } from './auth.js';
 import { postLedger } from './ledger.js';
 import { attachFiles, fileRoutes, filesOf, type FileSpec } from './files.js';
 import { afterId, limitOf, pageOf } from './paging.js';
@@ -119,7 +120,7 @@ export function intakeRoutes(app: FastifyInstance) {
     const ledger = await pool.query(
       `SELECT id, ts, entry_date, item_key, qty_delta, move_type FROM stock_ledger
         WHERE ref_table=$2 AND ref_id=$1 ORDER BY id`, [id, INTAKE_REF]);
-    return { ...rec, ledger: ledger.rows, files: await filesOf(INTAKE_FILES, id) };
+    return { ...rec, ledger: ledger.rows, files: await filesOf(INTAKE_FILES, id), who: await whoOf(pool, ['intake', 'inward'], id) };
   });
 
   // override: true lets stock go below zero (only matters for a negative quantity); audit-logged.

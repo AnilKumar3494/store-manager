@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { ShareChart, TrendChart } from '@/lib/charts';
 import { DateRange } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
@@ -154,12 +155,13 @@ function SalesTab({ from, to }: { from: string; to: string }) {
 
 export default function Dashboard() {
   const params = useLocalSearchParams<{ tab?: string }>();
-  const tab = params.tab === 'sales' ? 'sales' : 'production';
+  const { isAdmin } = useAuth(); // a manager sees the Production tab only (dev-logins)
+  const tab = isAdmin && params.tab === 'sales' ? 'sales' : 'production';
   const setTab = (x: string) => router.setParams({ tab: x === 'sales' ? 'sales' : undefined });
   const [[from, to], setRange] = useState(last30);
   return (
     <Screen title="Dashboard" subtitle={`${tab === 'sales' ? 'Sales' : 'Production'} for the dates picked (the last 30 days to start). Clear both dates to see every day.`}>
-      <Tabs options={TABS} value={tab} onChange={setTab} />
+      {isAdmin ? <Tabs options={TABS} value={tab} onChange={setTab} /> : null}
       <DateRange from={from} to={to} onChange={(a, b) => setRange([a, b])} />
       {/* only the tab shown is fetched */}
       {tab === 'sales' ? <SalesTab from={from} to={to} /> : <ProductionTab from={from} to={to} />}
