@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { DraftBanner, hasDraft, useDraft } from '@/lib/drafts';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { IntakeForm, intakeValues } from '@/lib/intakeForm';
+import { LotTrace } from '@/lib/fgLots';
 import { colors, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, DataList, Screen, Txt, dateStr, dateTime, errText, fmt, statusTone, type Col } from '@/lib/ui';
 
@@ -100,6 +101,8 @@ export default function IntakeDetail() {
           {notice ? <Txt color={colors.warn}>{notice}</Txt> : null}
         </Banner>
       )}
+
+      <LotTrace id={id} />
     </Screen>
   );
 }

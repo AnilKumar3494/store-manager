@@ -320,3 +320,72 @@ export function chargeFor(lines: any[] = [], target: any, mode: 'discount' | 'ro
   const got = saleCompute(lines, { extra_discount: extra }).totals.before_round ?? 0;
   return { extra_discount: extra, round_off: round2(T - got) || null };
 }
+
+// ---- Finished goods by batch (dev-fg-lots) ----
+
+/**
+ * The quality check of a batch's output (its oil and oil cake). Empty = not checked, sold like Released.
+ * On hold and Rejected batches are never picked by themselves for a sale; picking one by hand only warns.
+ */
+export const OUTPUT_QUALITY = ['Released', 'On hold', 'Rejected'];
+/** A batch whose output is on hold or rejected: not picked by itself for a sale. */
+export const qualityHeld = (q: any) => q === 'On hold' || q === 'Rejected';
+
+/** A batch's lot of a finished good, as the server works it out (GET /stock: item.batches). */
+export interface FgBatch { batch_id: number; balance: number; quality_status?: string | null; [k: string]: any }
+
+/**
+ * Where a quantity of a finished good is taken from, as { batch_id, qty } parts (batch_id null = stock not tied to a
+ * batch; qty positive = taken out). The one rule for the server (which saves it) and the sale form (which shows it):
+ * 1. the picked batch, as much as it has (no batch picked: stock not tied to a batch, while above zero);
+ * 2. then stock not tied to a batch, while above zero;
+ * 3. then the other batches, oldest first, leaving out those on hold or rejected;
+ * 4. what is still missing stays on the picked batch (no batch picked: the last batch it took from, else not tied to
+ *    a batch), so that batch shows below zero. Never taken from a batch on hold or rejected that was not picked: the
+ *    sale form warns before saving, and the save is refused when the product as a whole would go below zero.
+ * A quantity of 0 or less (a return) goes back to the picked batch as it is.
+ * `batches` = the product's batches oldest first, `loose` = its stock not tied to a batch. Neither is changed.
+ */
+export function takeFromBatches(qty: number, batches: FgBatch[], loose: number, picked?: number | null) {
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const pick = picked == null || (picked as any) === '' ? null : Number(picked);
+  const parts: { batch_id: number | null; qty: number }[] = [];
+  const add = (batch_id: number | null, q: number) => {
+    if (!q) return;
+    const p = parts.find((x) => x.batch_id === batch_id);
+    if (p) p.qty = r3(p.qty + q); else parts.push({ batch_id, qty: r3(q) });
+  };
+  qty = r3(Number(qty) || 0);
+  if (qty <= 0) { add(pick, qty); return parts; }
+  let need = qty;
+  let last: number | null = null; // the last batch taken from
+  const take = (batch_id: number | null, have: number) => {
+    const t = r3(Math.min(Math.max(have, 0), need));
+    if (t > 0) { add(batch_id, t); need = r3(need - t); if (batch_id != null) last = batch_id; }
+  };
+  if (pick != null) take(pick, batches.find((b) => b.batch_id === pick)?.balance ?? 0);
+  take(null, loose);
+  for (const b of batches) {
+    if (need <= 0) break;
+    if (b.batch_id === pick || qualityHeld(b.quality_status)) continue;
+    take(b.batch_id, b.balance);
+  }
+  if (need > 0) add(pick ?? last, need);
+  return parts;
+}
+
+/**
+ * The source lots of a production batch and the kg each gave: the extra lots as typed, and the main lot (lot_id)
+ * with the rest of the input quantity (never below 0 when there are extra lots). Lines with no kg are left out.
+ */
+export function batchLots(b: { lot_id?: any; input_qty_kg?: any; extra_lots?: any }) {
+  const extras = (Array.isArray(b?.extra_lots) ? b.extra_lots : [])
+    .map((e: any) => ({ lot_id: e?.lot_id == null || e.lot_id === '' ? null : Number(e.lot_id), kg: Number(cleanNumber(e?.kg)) || 0 }))
+    .filter((e: { kg: number }) => e.kg);
+  const extraKg = extras.reduce((s: number, e: { kg: number }) => s + e.kg, 0);
+  const input = Number(cleanNumber(b?.input_qty_kg)) || 0;
+  // with no extra lots the main lot takes the input as typed (a minus included, as before)
+  const kg = extras.length ? Math.max(input - extraKg, 0) : input;
+  const main = { lot_id: b?.lot_id == null || b.lot_id === '' ? null : Number(b.lot_id), kg: Math.round(kg * 1000) / 1000 };
+  return [...(main.kg ? [main] : []), ...extras] as { lot_id: number | null; kg: number }[];
+}

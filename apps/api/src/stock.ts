@@ -7,6 +7,7 @@ import { TODAY_INDIA, balanceOf, postLedger } from './ledger.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
 import { BATCH_NAME } from './production.js';
 import { afterDayId, limitOf, pageOf } from './paging.js';
+import { fgLots } from './fgLots.js';
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const isBlank = (v: any) => v === null || v === undefined || String(v).trim() === '';
@@ -71,6 +72,7 @@ async function stockItems(db: Db = pool) {
         OR (m.id IS NULL AND (bal.b <> 0 OR bal.later <> 0))
      ORDER BY (COALESCE(m.item_key, bal.item_key) LIKE 'raw:%') DESC, m.name NULLS LAST, 1`);
   const lots = await stockLots(db);
+  const fg = await fgLots(db); // finished goods: the production batches that hold them
   return r.rows.map((x) => {
     const known = x.id != null;
     const min = isBlank(x.data?.min_stock) || !Number.isFinite(Number(x.data.min_stock)) ? null : Number(x.data.min_stock);
@@ -79,6 +81,9 @@ async function stockItems(db: Db = pool) {
     return {
       lots: own, // the intake lots that still hold some of this item, oldest first
       unassigned: round3(balance - own.reduce((s, l) => s + l.balance, 0)), // stock not tied to any lot
+      // finished goods: the batches that hold some, oldest first, and the stock not tied to a batch (fgLots)
+      batches: fg.get(x.item_key)?.batches ?? [],
+      batch_unassigned: fg.get(x.item_key)?.unassigned ?? 0,
       item_key: x.item_key as string,
       group: String(x.item_key).startsWith('raw:') ? 'raw' : 'fg',
       id: x.id as number | null,
@@ -101,10 +106,11 @@ function sourceOf(r: any): string {
   if (r.ref_table === INTAKE_REF) return `Intake: ${r.lot_name ?? r.lot_no ?? `#${r.ref_id}`}`;
   if (r.ref_table === 'batches') return `Production: ${r.batch_name ?? r.note ?? `#${r.ref_id}`}`; // the note holds the batch number
   // "Sale: SI-0003 · Sai Stores" (the invoice and customer as they are now)
-  if (r.ref_table === SALE_REF) return `Sale: ${[r.sale_invoice, r.sale_customer].filter(Boolean).join(' · ') || `#${r.ref_id}`}`;
+  // with the batch it was taken from, when it carries one: "Sale: SI-0003 · Sai Stores · from 4 Dec 2026 · Batch 1"
+  if (r.ref_table === SALE_REF) return `Sale: ${[r.sale_invoice, r.sale_customer, r.batch_name && `from ${r.batch_name}`].filter(Boolean).join(' · ') || `#${r.ref_id}`}`;
   if (r.ref_table) return `${REF_LABELS[r.ref_table] ?? r.ref_table}${r.ref_id != null ? ` #${r.ref_id}` : ''}`;
-  // an adjustment made against a lot says which one
-  if (r.move_type === 'adjust' || r.move_type === 'damage') return `Stock adjustment${r.lot_name ? `: ${r.lot_name}` : ''}`;
+  // an adjustment made against a lot (or a batch of finished goods) says which one
+  if (r.move_type === 'adjust' || r.move_type === 'damage') return `Stock adjustment${r.lot_name ? `: ${r.lot_name}` : r.batch_name ? `: ${r.batch_name}` : ''}`;
   return '';
 }
 
@@ -129,12 +135,12 @@ export function stockRoutes(app: FastifyInstance) {
           WHERE ($2::date IS NULL OR entry_date >= $2) AND ($3::date IS NULL OR entry_date <= $3)
             AND ($4::date IS NULL OR (entry_date, id) < ($4::date, $5::int))
           ORDER BY entry_date DESC, id DESC LIMIT $6)
-       SELECT l.id, l.ts, l.entry_date, l.move_type, l.qty_delta, l.note, l.ref_table, l.ref_id, l.lot_id, i.lot_no, ${LOT_NAME} AS lot_name,
+       SELECT l.id, l.ts, l.entry_date, l.move_type, l.qty_delta, l.note, l.ref_table, l.ref_id, l.lot_id, l.batch_id, i.lot_no, ${LOT_NAME} AS lot_name,
               ${BATCH_NAME} AS batch_name, sa.invoice_no AS sale_invoice, sc.name AS sale_customer, l.balance,
               l.entry_date > ${TODAY_INDIA} AS later
          FROM page l
          LEFT JOIN intake i ON i.id = COALESCE(l.lot_id, CASE WHEN l.ref_table='${INTAKE_REF}' THEN l.ref_id END) ${LOT_JOINS}
-         LEFT JOIN batches b ON l.ref_table='batches' AND b.id = l.ref_id
+         LEFT JOIN batches b ON b.id = COALESCE(l.batch_id, CASE WHEN l.ref_table='batches' THEN l.ref_id END)
          LEFT JOIN sales sa ON l.ref_table='${SALE_REF}' AND sa.id = l.ref_id
          LEFT JOIN master_items sc ON sc.id = sa.customer_id
         ORDER BY l.entry_date DESC, l.id DESC`,
@@ -171,6 +177,7 @@ export function stockRoutes(app: FastifyInstance) {
   // lot_id (optional) ties the row to an intake lot, so the lot breakdown stays right; a count then counts that lot.
   // A count compares with the stock dated up to the count's date (today when none). A count of the whole item (no lot)
   // of an item that has lots is split over them by splitCount (packages/shared), so the lots keep adding up to the item.
+  // batch_id (optional, finished goods) ties it to a production batch the same way; a count then counts that batch.
   // Taking stock below zero is refused (409 INSUFFICIENT_STOCK) unless override: true; audit-logged.
   app.post('/stock/adjust', async (req, reply) => {
     const b = (req.body ?? {}) as any;
@@ -183,6 +190,10 @@ export function stockRoutes(app: FastifyInstance) {
       return reply.code(400).send({ field: 'lot_id', error: `Lot is not a lot: "${b.lot_id}"` });
     }
     const lotId = isBlank(b.lot_id) ? null : Number(b.lot_id);
+    if (!isBlank(b.batch_id) && !Number.isInteger(Number(b.batch_id))) {
+      return reply.code(400).send({ field: 'batch_id', error: `Batch is not a batch: "${b.batch_id}"` });
+    }
+    const batchId = isBlank(b.batch_id) ? null : Number(b.batch_id);
     const count = b.kind === 'count';
     let qty = isBlank(b.qty) ? 0 : round3(Number(b.qty));
     if (b.kind === 'add') qty = Math.abs(qty);
@@ -203,24 +214,32 @@ export function stockRoutes(app: FastifyInstance) {
         let counted: number | null = null;
         let parts: { lot_id: number | null; qty: number }[] = [{ lot_id: lotId, qty }];
         if (count) {
-          counted = qty;
-          if (lotId != null) {
-            const held = Number((await c.query(
-              `SELECT COALESCE(SUM(qty_delta),0) AS b FROM stock_ledger
-                WHERE item_key=$1 AND lot_id=$2 AND entry_date <= COALESCE($3::date, ${TODAY_INDIA})`, [itemKey, lotId, date])).rows[0].b);
-            parts = [{ lot_id: lotId, qty: round3(counted - held) }];
+          if (batchId != null) {
+            // a finished good counted for one production batch: compared with what that batch holds
+            const held = (await fgLots(c, { keys: [itemKey], all: true })).get(itemKey)?.batches.find((x) => x.batch_id === batchId)?.balance ?? 0;
+            counted = qty;
+            parts = [{ lot_id: lotId, qty: round3(qty - held) }].filter((p) => p.qty);
+            if (!parts.length) return { saved: false, message: 'Nothing saved: the count matches the stock.' };
           } else {
-            const held = await balanceOf(c, itemKey, date);
-            const lots = await stockLots(c, date, itemKey);
-            const loose = round3(held - lots.reduce((t, l) => t + l.balance, 0));
-            parts = splitCount(counted - held, lots, loose);
+            counted = qty;
+            if (lotId != null) {
+              const held = Number((await c.query(
+                `SELECT COALESCE(SUM(qty_delta),0) AS b FROM stock_ledger
+                  WHERE item_key=$1 AND lot_id=$2 AND entry_date <= COALESCE($3::date, ${TODAY_INDIA})`, [itemKey, lotId, date])).rows[0].b);
+              parts = [{ lot_id: lotId, qty: round3(counted - held) }];
+            } else {
+              const held = await balanceOf(c, itemKey, date);
+              const lots = await stockLots(c, date, itemKey);
+              const loose = round3(held - lots.reduce((t, l) => t + l.balance, 0));
+              parts = splitCount(counted - held, lots, loose);
+            }
+            parts = parts.filter((p) => p.qty);
+            if (!parts.length) return { saved: false, message: 'Nothing saved: the count matches the stock.' };
           }
-          parts = parts.filter((p) => p.qty);
-          if (!parts.length) return { saved: false, message: 'Nothing saved: the count matches the stock.' };
         }
         const rows: any[] = [];
         for (const p of parts) {
-          const row = await postLedger(c, { itemKey, qty: p.qty, moveType, lotId: p.lot_id, note, entryDate: date }, override);
+          const row = await postLedger(c, { itemKey, qty: p.qty, moveType, lotId: p.lot_id, batchId, note, entryDate: date }, override);
           rows.push(row);
         }
         const today = (await c.query(`SELECT ${TODAY_INDIA}::text AS d`)).rows[0].d as string;

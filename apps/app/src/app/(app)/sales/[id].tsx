@@ -8,6 +8,7 @@ import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { DraftBanner, useDraft } from '@/lib/drafts';
 import { InvoiceActions } from '@/lib/invoice';
 import { ChangeSummary, SalesForm, newLine, saleBody, saleLines, saleValues, type SaleLine } from '@/lib/salesForm';
+import { SaleTrace } from '@/lib/fgLots';
 import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, DataList, GoTo, Input, Screen, Txt, dateTime, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
 
@@ -73,7 +74,10 @@ export default function SaleDetail() {
 
   const save = useMutation({
     mutationFn: (override: boolean) => api(`/sales/${id}`, { method: 'PUT', body: { ...saleBody(v, lines), override, finalize: finalize.current } }),
-    onSuccess: () => { draft.clear(); setDirty(false); qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['stock'] }); setSaved(true); setFinalizing(false); },
+    onSuccess: () => {
+      draft.clear(); setDirty(false); qc.invalidateQueries({ queryKey: ['sales'] }); qc.invalidateQueries({ queryKey: ['stock'] });
+      qc.invalidateQueries({ queryKey: ['trace'] }); setSaved(true); setFinalizing(false);
+    },
     onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(errText(e)); else { setError(errText(e)); bad.show(e); } },
   });
   const submit = (override: boolean, fin = finalize.current) => {
@@ -177,6 +181,8 @@ export default function SaleDetail() {
           )}
         </Card>
       </BadFieldContext.Provider>
+
+      <SaleTrace lines={data.lines ?? []} />
 
       <Card style={styles.formCard}>
         <Txt bold>Stock Postings</Txt>

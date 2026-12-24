@@ -8,6 +8,7 @@ import { api } from './api';
 import { BadFieldContext, ChipField, FormFields, useMasters, type FieldDef } from './form';
 import { colors, styles } from './theme';
 import { NewPayments, SalePayments, type PayRow } from './salePayments';
+import { BatchField, batchHint, firstBatch, planSale, stockBefore } from './fgLots';
 import { Btn, Collapsible, Input, Stat, Txt, fmt, money, stockLevel, withLink } from './ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
@@ -48,7 +49,8 @@ const gstFields: FieldDef[] = [
 ];
 // the line fields inside its folded Discount and GST section (opened when a refused save names one)
 const LINE_EXTRAS = ['discount_pct', 'discount', 'discount_id', 'gst_pct'];
-export const LINE_KEYS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount_pct', 'discount', 'discount_id', 'gst_pct'];
+// batch_id: the production batch the line is taken from first (the oldest one is picked by itself with the product)
+export const LINE_KEYS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount_pct', 'discount', 'discount_id', 'gst_pct', 'batch_id'];
 // extra_discount / round_off come from the Total to Charge box, not typed as fields. Payment status, amount paid and
 // payment type are not fields: the server works them out from the payments (salePayments.tsx).
 const HEADER_KEYS = [...saleFields, ...dispatchFields, ...remarksFields].map((f) => f.key).concat(['extra_discount', 'round_off']);
@@ -92,6 +94,7 @@ export function SalesForm({ values, onChange, lines, onLines, saved, payments, o
   const bad = useContext(BadFieldContext); // a refused save may name a line: { field, line, text }
   const { data: products } = useMasters('product', true);
   const { data: stock } = useQuery({ queryKey: ['stock'], queryFn: () => api<any[]>('/stock'), staleTime: 0 });
+  const itemOf = stockBefore(stock, saved); // each product's stock before this sale (its batches too)
   const { data: recent } = useQuery({ queryKey: ['sales', 'recent'], queryFn: () => api<any>('/sales/recent'), staleTime: 0 });
 
   const autoChannel = React.useRef<string>(''); // the channel the form filled in from the customer's last sale
@@ -152,7 +155,11 @@ export function SalesForm({ values, onChange, lines, onLines, saved, payments, o
     if (key === 'gst_pick') { delete l.gst_pick; l = { ...l, gst_pct: v === '' ? '' : String(v) }; }
     if (key === 'discount_pct') l = { ...l, discount: '', discount_id: '' };
     if (key === 'discount') l = { ...l, discount_pct: '', discount_id: '' };
-    if (key === 'product_id') l = fill(l, values.customer_id);
+    if (key === 'product_id') {
+      l = fill(l, values.customer_id);
+      // the oldest batch of the product that holds some and is not on hold (none: picked by the server when saved)
+      l.batch_id = set(v) ? firstBatch(itemOf(fgKey(v))) : '';
+    }
     onLines(lines.map((x, j) => (j === i ? l : x)));
   };
 
@@ -234,6 +241,8 @@ export function SalesForm({ values, onChange, lines, onLines, saved, payments, o
     : Number(cleanNumber(l.discount_pct)) === 5 && set(l.discount_pct) ? 'p5' : Number(cleanNumber(l.discount_pct)) === 10 ? 'p10' : '');
 
   const all = saleCompute(lines, values); // with the sale's extra discount and round-off
+  // where each line's quantity comes from (the batches), worked out like the server will
+  const plans = planSale(itemOf, lines, fgKey, (x) => Number(cleanNumber(x)));
   const t = all.totals;
   const headerBad = bad?.line == null ? bad : {};
   const dispatchSummary = [set(values.dispatch_date) ? `Leaves ${day(values.dispatch_date)}` : '',
@@ -259,6 +268,12 @@ export function SalesForm({ values, onChange, lines, onLines, saved, payments, o
               right={<Btn small kind="ghost" label="Remove" onPress={() => onLines(lines.length > 1 ? lines.filter((_, j) => j !== i) : [newLine()])} />}>
             <BadFieldContext.Provider value={bad?.line === i ? bad : {}}>
               <FormFields fields={lineFields(l, productFields)} values={l} onChange={(k, v) => changeLine(i, k, v)} pairs />
+              {set(l.product_id) ? (
+                <BatchField item={itemOf(fgKey(l.product_id))} value={l.batch_id}
+                  onChange={(v) => changeLine(i, 'batch_id', v)} hint={batchHint(plans[i], l)}
+                  error={bad?.line === i && bad?.field === 'batch_id' ? bad.text : undefined}
+                  picked={{ name: saved?.lines?.find((x: any) => same(x.batch_id, l.batch_id))?.batch_name }} />
+              ) : null}
               <FormFields fields={lineFields(l, numberFields)} values={l} onChange={(k, v) => changeLine(i, k, v)} pairs />
               {/* folded by default: closed, its title row says what is set */}
               <Collapsible title="Adjust Discounts and GST" summary={extrasSummary(l)}
@@ -390,6 +405,12 @@ export function ChangeSummary({ snapshot, changes }: { snapshot: any; changes: a
   const { data: customers } = useMasters('customer', true);
   const { data: products } = useMasters('product', true);
   const nameOf = (list: any[] | undefined, id: any) => (blank(id) ? '' : list?.find((m) => same(m.id, id))?.name ?? `#${id}`);
+  const { data: stock } = useQuery({ queryKey: ['stock'], queryFn: () => api<any[]>('/stock'), staleTime: 60_000 });
+  const batchName = (id: any) => {
+    const b = stock?.flatMap((i) => i.batches ?? []).find((x: any) => same(x.batch_id, id))
+      ?? snapshot?.lines?.find((x: any) => same(x.batch_id, id));
+    return `from ${b?.batch_name ?? `batch #${id}`}`;
+  };
   const shown = (k: string, v: any) => {
     if (blank(v)) return 'empty';
     if (k === 'customer_id') return nameOf(customers, v);
@@ -407,9 +428,9 @@ export function ChangeSummary({ snapshot, changes }: { snapshot: any; changes: a
     const disc = !blank(l.discount_pct) ? `${fmt(l.discount_pct)}% off` : !blank(l.discount) ? `${money(l.discount)} off` : '';
     return [nameOf(products, l.product_id) || 'No product', l.packaging_size,
       `${blank(l.qty) ? '-' : fmt(l.qty, 3)}${unit ? ` ${unit}` : ''} x ${blank(l.rate) ? '-' : money(l.rate)}`,
-      disc, blank(l.gst_pct) ? '' : `GST ${fmt(l.gst_pct)}%`].filter(Boolean).join(' · ');
+      disc, blank(l.gst_pct) ? '' : `GST ${fmt(l.gst_pct)}%`, blank(l.batch_id) ? '' : batchName(l.batch_id)].filter(Boolean).join(' · ');
   };
-  const LINE = ['product_id', 'packaging_size', 'qty', 'rate', 'discount_pct', 'gst_pct'];
+  const LINE = ['product_id', 'packaging_size', 'qty', 'rate', 'discount_pct', 'gst_pct', 'batch_id'];
   if (Array.isArray(changes?.lines)) {
     const was: any[] = snapshot?.lines ?? [];
     const now: any[] = changes.lines;

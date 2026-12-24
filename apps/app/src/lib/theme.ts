@@ -308,6 +308,14 @@ export const styles = StyleSheet.create({
     borderTopWidth: rem(size.tabIndicator), borderColor: 'transparent',
   },
   tabActive: { borderColor: colors.primary },
+
+  // Finished goods by batch and the trace views (lib/fgLots.tsx): one block per batch or lot, separated by a rule;
+  // what it came from (or went to) indented under it with a line at the left
+  traceBlock: { gap: rem(space.xs), paddingTop: rem(space.sm), borderTopWidth: 1, borderTopColor: colors.border },
+  traceIndent: { marginLeft: rem(space.sm), paddingLeft: rem(space.md), borderLeftWidth: 2, borderLeftColor: colors.border, gap: rem(space.xs) },
+  traceHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: rem(space.sm) },
+  // extra source lots of a batch: each lot with its kg, a boxed line like a sale item
+  extraLot: { borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.md), padding: rem(space.md), gap: rem(space.sm), backgroundColor: colors.rowAlt },
 });
 
 /**

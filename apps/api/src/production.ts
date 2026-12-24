@@ -2,7 +2,7 @@
 // Stock: the input leaves raw stock, oil and oil cake enter finished goods. Wastage and damage are information only.
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
-import { BATCH_STATUSES, batchMinutes, fgKey, rawKey, yieldPct, cleanNumber } from '@oilstore/shared';
+import { BATCH_STATUSES, batchLots, batchMinutes, fgKey, rawKey, yieldPct, cleanNumber } from '@oilstore/shared';
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
@@ -18,6 +18,9 @@ const COLS = [
   'cake_product_id', 'cake_kg', 'wastage_kg', 'damage_qty', 'damage_reason', 'remarks',
   // the moments behind start_time / end_time, sent by the app as a date + time with its zone; stored in UTC
   'started_at', 'ended_at',
+  // more source lots besides lot_id ([{ lot_id, kg }]; lot_id takes the rest of the input), and the quality check of
+  // the output: Released | On hold | Rejected (empty = not checked) with a note
+  'extra_lots', 'quality_status', 'quality_note',
 ];
 
 // The day a batch belongs to in the date filter: its production date, else the day it was entered
@@ -49,17 +52,28 @@ export const PRICE = (t: string) => `(CASE WHEN ${t}.data->>'price' ~ '^\\s*[0-9
  * source lot's intake rate per kg) and val.output_value (oil L x price + cake kg x price; an unpriced product adds
  * nothing), val.seed_cost (input kg x lot rate; null without a lot, a rate or an input), val.unpriced (has oil or
  * cake whose product has no price), val.uncosted (has input but no lot or no rate).
+ * A batch with extra source lots (b.extra_lots): each extra lot's kg x its own rate, plus the rest of the input x the
+ * main lot's rate (batchLots in shared); uncosted when any lot that gave some kg has no rate.
  */
 export const VALUE_JOINS = `
     LEFT JOIN master_items vo ON vo.id=b.oil_product_id
     LEFT JOIN master_items vc ON vc.id=b.cake_product_id
     LEFT JOIN intake vi ON vi.id=b.lot_id
-    CROSS JOIN LATERAL (SELECT ${PRICE('vo')} AS op, ${PRICE('vc')} AS cp, vi.rate_per_kg AS rate) p
+    CROSS JOIN LATERAL (
+      SELECT count(*) AS n, SUM(x.kg) AS kg, SUM(x.kg * xi.rate_per_kg) AS cost, bool_or(x.kg <> 0 AND xi.rate_per_kg IS NULL) AS norate
+        FROM (SELECT (e->>'lot_id')::int AS lot, (e->>'kg')::numeric AS kg
+                FROM jsonb_array_elements(CASE WHEN jsonb_typeof(b.extra_lots) = 'array' THEN b.extra_lots ELSE '[]'::jsonb END) e) x
+        LEFT JOIN intake xi ON xi.id = x.lot
+       WHERE COALESCE(x.kg, 0) <> 0) ex
+    CROSS JOIN LATERAL (SELECT ${PRICE('vo')} AS op, ${PRICE('vc')} AS cp, vi.rate_per_kg AS rate,
+      CASE WHEN ex.n = 0 THEN b.input_qty_kg ELSE GREATEST(COALESCE(b.input_qty_kg, 0) - ex.kg, 0) END AS main_kg) p
     CROSS JOIN LATERAL (SELECT
       COALESCE(b.oil_litres * p.op, 0) + COALESCE(b.cake_kg * p.cp, 0) AS output_value,
-      b.input_qty_kg * p.rate AS seed_cost,
+      CASE WHEN ex.n = 0 THEN b.input_qty_kg * p.rate
+           WHEN NOT ex.norate AND (p.main_kg = 0 OR p.rate IS NOT NULL) THEN COALESCE(p.main_kg * p.rate, 0) + ex.cost END AS seed_cost,
       ((COALESCE(b.oil_litres, 0) <> 0 AND p.op IS NULL) OR (COALESCE(b.cake_kg, 0) <> 0 AND p.cp IS NULL)) AS unpriced,
-      (COALESCE(b.input_qty_kg, 0) <> 0 AND p.rate IS NULL) AS uncosted) val`;
+      (COALESCE(b.input_qty_kg, 0) <> 0 AND (CASE WHEN ex.n = 0 THEN p.rate IS NULL
+                                                  ELSE ex.norate OR (p.main_kg <> 0 AND p.rate IS NULL) END)) AS uncosted) val`;
 
 /**
  * A batch's margin (output value - seed cost), only when both sides are known: it has output, every product it made
@@ -111,38 +125,69 @@ function notAMoment(row: Record<string, any>): { field: string; error: string } 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /**
+ * More source lots as sent ([{ lot_id, kg }]): kg cleaned like the other numbers, fully empty lines dropped, stored as
+ * JSON (null when none). Refuses a kg that is not a number or a lot that is not a lot, naming the field and line.
+ */
+function cleanExtraLots(row: Record<string, any>): { field: string; error: string; line?: number } | null {
+  if (!('extra_lots' in row)) return null;
+  const list = Array.isArray(row.extra_lots) ? row.extra_lots : [];
+  const out: { lot_id: number | null; kg: number | null }[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i] ?? {};
+    const blank = (v: any) => v == null || String(v).trim() === '';
+    if (blank(e.lot_id) && blank(e.kg)) continue;
+    const kg = blank(e.kg) ? null : cleanNumber(e.kg);
+    if (kg != null && typeof kg !== 'number') return { field: 'extra_lots', line: i, error: `Lot ${i + 2}: quantity is not a number: "${e.kg}"` };
+    if (!blank(e.lot_id) && !/^\d+$/.test(String(e.lot_id))) return { field: 'extra_lots', line: i, error: `Lot ${i + 2} is not one from the list` };
+    out.push({ lot_id: blank(e.lot_id) ? null : Number(e.lot_id), kg });
+  }
+  row.extra_lots = out.length ? JSON.stringify(out) : null; // a JS array would be sent as a Postgres array
+  return null;
+}
+
+/**
  * Make the ledger agree with the batch. Works out what the batch should hold in stock
  * (minus the input of its material, plus its oil and oil cake), compares it with the ledger
  * rows already written for it, and adds a row only for each difference. Saving twice adds nothing.
  */
 async function syncStock(c: pg.PoolClient, rec: any, allowNegative = false) {
-  const want = new Map<string, number>();
-  const add = (key: string, qty: any) => {
+  // Raw material is followed per lot (the input comes out of each source lot: batchLots in shared), so a changed lot
+  // moves the stock from the old lot to the new one. Oil and oil cake are followed per product, carrying the main lot.
+  const want = new Map<string, { key: string; lot: number | null; qty: number }>();
+  const slot = (key: string, lot: number | null) => (key.startsWith('raw:') ? `${key}|${lot ?? ''}` : key);
+  const add = (key: string, lot: number | null, qty: any) => {
     const n = Number(qty);
-    if (qty != null && n) want.set(key, round3((want.get(key) ?? 0) + n));
+    if (qty == null || !n) return;
+    const s = slot(key, lot);
+    want.set(s, { key, lot: key.startsWith('raw:') ? lot : rec.lot_id, qty: round3((want.get(s)?.qty ?? 0) + n) });
   };
-  if (rec.material_id != null && rec.input_qty_kg != null) add(rawKey(rec.material_id), -Number(rec.input_qty_kg));
-  if (rec.oil_product_id != null) add(fgKey(rec.oil_product_id), rec.oil_litres);
-  if (rec.cake_product_id != null) add(fgKey(rec.cake_product_id), rec.cake_kg);
+  if (rec.material_id != null) for (const l of batchLots(rec)) add(rawKey(rec.material_id), l.lot_id, -l.kg);
+  if (rec.oil_product_id != null) add(fgKey(rec.oil_product_id), null, rec.oil_litres);
+  if (rec.cake_product_id != null) add(fgKey(rec.cake_product_id), null, rec.cake_kg);
 
-  const have = new Map<string, number>();
+  const have = new Map<string, { key: string; lot: number | null; qty: number }>();
+  const keysBefore = new Set<string>();
   const r = await c.query(
-    `SELECT item_key, SUM(qty_delta) AS q FROM stock_ledger WHERE ref_table='batches' AND ref_id=$1 GROUP BY item_key`, [rec.id]);
-  for (const row of r.rows) have.set(row.item_key, Number(row.q));
+    `SELECT item_key, lot_id, SUM(qty_delta) AS q FROM stock_ledger WHERE ref_table='batches' AND ref_id=$1 GROUP BY item_key, lot_id`, [rec.id]);
+  for (const row of r.rows) {
+    keysBefore.add(row.item_key);
+    const s = slot(row.item_key, row.lot_id);
+    have.set(s, { key: row.item_key, lot: row.lot_id, qty: round3((have.get(s)?.qty ?? 0) + Number(row.q)) });
+  }
 
   // removals first, so a refused one stops the save before anything is added
-  const keys = [...new Set([...want.keys(), ...have.keys()])].sort();
-  const diffs = keys.map((k) => ({ k, diff: round3((want.get(k) ?? 0) - (have.get(k) ?? 0)) }))
+  const slots = [...new Set([...want.keys(), ...have.keys()])].sort();
+  const diffs = slots.map((s) => ({ ...(want.get(s) ?? have.get(s))!, diff: round3((want.get(s)?.qty ?? 0) - (have.get(s)?.qty ?? 0)) }))
     .filter((d) => d.diff !== 0).sort((a, b) => a.diff - b.diff);
-  for (const { k, diff } of diffs) {
-    const base = k.startsWith('raw:') ? 'issue' : 'output';
+  for (const d of diffs) {
+    const base = d.key.startsWith('raw:') ? 'issue' : 'output';
     await postLedger(c, {
-      itemKey: k, qty: diff, moveType: have.has(k) ? `${base}_correction` : base,
-      refTable: 'batches', refId: rec.id, lotId: rec.lot_id, batchId: rec.id, note: rec.batch_no,
+      itemKey: d.key, qty: d.diff, moveType: keysBefore.has(d.key) ? `${base}_correction` : base,
+      refTable: 'batches', refId: rec.id, lotId: d.key.startsWith('raw:') ? d.lot : rec.lot_id, batchId: rec.id, note: rec.batch_no,
       entryDate: rec.production_date,
     }, allowNegative);
   }
-  const status = [...want.values()].some((q) => q !== 0) ? 'posted' : 'none';
+  const status = [...want.values()].some((w) => w.qty !== 0) ? 'posted' : 'none';
   return status === rec.output_status ? rec : updateRow(c, 'batches', rec.id, { output_status: status });
 }
 
@@ -225,14 +270,21 @@ export function productionRoutes(app: FastifyInstance) {
          FROM stock_ledger l
          LEFT JOIN master_items m ON m.id::text = split_part(l.item_key, ':', 2)
         WHERE l.ref_table='batches' AND l.ref_id=$1 ORDER BY l.id`, [id]);
-    return { ...rec, ledger: ledger.rows, files: await filesOf(BATCH_FILES, id) };
+    // names of the extra source lots, for the form (a lot used up is no longer in the Stock page's list)
+    const extraIds = (Array.isArray(rec.extra_lots) ? rec.extra_lots : []).map((e: any) => e?.lot_id).filter((n: any) => n != null);
+    const names = extraIds.length ? (await pool.query(
+      `SELECT i.id, ${LOT_NAME} AS lot_name, i.lot_no FROM intake i ${LOT_JOINS} WHERE i.id = ANY($1)`, [extraIds])).rows : [];
+    return {
+      ...rec, ledger: ledger.rows, files: await filesOf(BATCH_FILES, id),
+      extra_lot_names: Object.fromEntries(names.map((n) => [n.id, n.lot_name ?? n.lot_no ?? `Lot #${n.id}`])),
+    };
   });
 
   // override: true lets stock go below zero; audit-logged
   app.post('/production', async (req, reply) => {
     const row = pick(req.body, COLS);
     const override = (req.body as any)?.override === true;
-    const bad = notANumber(row) ?? notAMoment(row);
+    const bad = notANumber(row) ?? notAMoment(row) ?? cleanExtraLots(row);
     if (bad) return reply.code(400).send(bad);
     return tx(async (c) => {
       const seq = (await c.query(`SELECT nextval('batch_seq') AS n`)).rows[0].n;
@@ -253,7 +305,7 @@ export function productionRoutes(app: FastifyInstance) {
     const row = pick(req.body, COLS);
     // a correction that would take stock below zero is refused (409) unless override: true is sent; audit-logged
     const override = (req.body as any)?.override === true;
-    const bad = notANumber(row) ?? notAMoment(row);
+    const bad = notANumber(row) ?? notAMoment(row) ?? cleanExtraLots(row);
     if (bad) return reply.code(400).send(bad);
     return tx(async (c) => {
       const old = (await c.query(`SELECT * FROM batches WHERE id=$1 FOR UPDATE`, [id])).rows[0];

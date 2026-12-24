@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { BATCH_STATUSES, yieldPct } from '@oilstore/shared';
+import { BATCH_STATUSES, qualityHeld, yieldPct } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { MoreRows, usePaged } from '@/lib/paging';
 import { DraftLinks } from '@/lib/drafts';
 import { DateRange } from '@/lib/form';
 import { duration } from '@/lib/productionForm';
+import { QualityBadge } from '@/lib/fgLots';
 import { colors, styles } from '@/lib/theme';
 import { Badge, Banner, BatchName, BatchStatus, Btn, Card, Chips, DataList, KV, Screen, Stat, Txt, errText, fmt, titleCase, today, type Col } from '@/lib/ui';
 
@@ -19,7 +20,10 @@ const picked = (key: string, prompt: string) => (r: any) => (r[key] ? <Txt>{r[ke
 const cols: Col[] = [
   // the name carries the day, so there is no separate date column
   { key: 'batch_name', label: 'Batch', flex: 2, min: 10, primary: true, render: (r) => <BatchName r={r} /> },
-  { key: 'status', label: 'Status', min: 5, render: (r) => <BatchStatus status={r.status} /> },
+  // a batch on hold or rejected says so next to where it stands
+  { key: 'status', label: 'Status', min: 5, render: (r) => (qualityHeld(r.quality_status)
+    ? <View style={styles.badgeRow}><BatchStatus status={r.status} /><QualityBadge status={r.quality_status} /></View>
+    : <BatchStatus status={r.status} />) },
   { key: 'ganuga_name', label: 'Ganuga', min: 7, render: picked('ganuga_name', 'Choose Ganuga') },
   { key: 'material_name', label: 'Material', flex: 2, min: 8, render: picked('material_name', 'Choose material') },
   { key: 'lot_name', label: 'Lot', flex: 2, min: 8, hideOnPhone: true, render: (r) => <Txt>{r.lot_name ?? r.lot_no ?? '-'}</Txt> },

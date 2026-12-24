@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import { DraftBanner, hasDraft, useDraft } from '@/lib/drafts';
 import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { ProductionForm, batchBody, productionValues } from '@/lib/productionForm';
+import { BatchTrace, QualityBadge } from '@/lib/fgLots';
 import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, BatchStatus, Btn, Card, DataList, KV, Screen, Txt, dateTime, errText, fmt, money, withLink, type Col } from '@/lib/ui';
 
@@ -80,7 +81,10 @@ export default function ProductionDetail() {
 
   const save = useMutation({
     mutationFn: (override: boolean) => api(`/production/${id}`, { method: 'PUT', body: { ...batchBody(v, data), override } }),
-    onSuccess: () => { draft.clear(); qc.invalidateQueries({ queryKey: ['production'] }); qc.invalidateQueries({ queryKey: ['stock'] }); setSaved(true); },
+    onSuccess: () => {
+      draft.clear(); qc.invalidateQueries({ queryKey: ['production'] }); qc.invalidateQueries({ queryKey: ['stock'] });
+      qc.invalidateQueries({ queryKey: ['trace'] }); setSaved(true);
+    },
     onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(errText(e)); else { setError(errText(e)); bad.show(e); } },
   });
   const submit = (override: boolean) => { setError(''); bad.clear(); setShort(''); setSaved(false); save.mutate(override); };
@@ -99,6 +103,8 @@ export default function ProductionDetail() {
         <BatchStatus status={data.status} />
         <Badge label={posted ? 'In stock' : 'Not in stock'} tone={posted ? 'ok' : 'neutral'} />
         <Badge label={data.lot_no ? `From ${data.lot_name ?? data.lot_no}` : 'No lot linked'} tone="neutral" />
+        {data.extra_lots?.length ? <Badge label={`+${data.extra_lots.length} more ${data.extra_lots.length === 1 ? 'lot' : 'lots'}`} tone="neutral" /> : null}
+        <QualityBadge status={data.quality_status} />
       </View>
 
       <DraftBanner draft={draft} />
@@ -125,6 +131,8 @@ export default function ProductionDetail() {
       </BadFieldContext.Provider>
 
       <BatchValue b={data} />
+
+      <BatchTrace id={id} />
 
       <Card style={styles.formCard}>
         <Txt bold>Stock Postings</Txt>

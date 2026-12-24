@@ -1,18 +1,21 @@
 // Sales: one sale = one invoice, a header plus lines. Nothing is required; an empty sale saves.
-// Stock: each line's quantity leaves finished-goods stock (fg:<productId>) when the sale is saved.
+// Stock: each line's quantity leaves finished-goods stock (fg:<productId>) when the sale is saved, taken from a
+// production batch: the one picked on the line first, then the oldest others (takeFromBatches in shared).
 import type { FastifyInstance } from 'fastify';
 import type pg from 'pg';
-import { PAYMENT_STATUSES, SALE_REF, cleanNumber, fgKey, paymentState, saleCompute } from '@oilstore/shared';
+import { PAYMENT_STATUSES, SALE_REF, cleanNumber, fgKey, paymentState, saleCompute, takeFromBatches } from '@oilstore/shared';
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 import { invoiceHtml } from './invoice.js';
 import { afterDayId, limitOf, pageOf } from './paging.js';
+import { fgLots, withBatches } from './fgLots.js';
 
 // payment_status, payment_mode and amount_paid are not taken from the body: the server works them out from the
 // sale's payments (sale_payments, syncPayments below)
 const COLS = ['sale_date', 'invoice_no', 'customer_id', 'channel', 'dispatch_date', 'delivery_details', 'remarks', 'extra_discount', 'round_off'];
 const PAY_COLS = ['paid_on', 'amount', 'mode', 'note'];
-const LINE_COLS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount', 'discount_pct', 'discount_id', 'gst_pct'];
+// batch_id: the production batch the line is taken from first (picked on the form, or picked by itself: the oldest)
+const LINE_COLS = ['product_id', 'packaging_size', 'qty', 'rate', 'discount', 'discount_pct', 'discount_id', 'gst_pct', 'batch_id'];
 
 // The day a sale belongs to in the date filter: its sale date, else the day it was entered (India time)
 export const DAY = `COALESCE(s.sale_date, (s.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;
@@ -60,7 +63,7 @@ function notADate(row: Record<string, any>) {
 }
 
 const LINE_NUMBERS: Record<string, string> = { qty: 'Quantity', rate: 'Rate', discount: 'Discount', discount_pct: 'Discount %', gst_pct: 'GST %' };
-const ID_FIELDS: Record<string, string> = { product_id: 'Product', discount_id: 'Discount' };
+const ID_FIELDS: Record<string, string> = { product_id: 'Product', discount_id: 'Discount', batch_id: 'Batch' };
 
 /**
  * The lines as sent: only known fields, '' = empty, fully empty lines dropped, numbers cleaned ("₹1,200" -> 1200).
@@ -160,32 +163,71 @@ const asSent = (l: any) => Object.fromEntries(LINE_COLS.map((k) => [k, l[k] ?? n
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /**
- * Make the ledger agree with the sale. Works out what the sale should hold in stock (minus each line's quantity
- * on its product; lines of the same product add up), compares it with the ledger rows already written for it,
- * and adds a row only for each difference. Saving twice adds nothing. Removals first, so a refused one stops
- * the save before anything is added back.
+ * Make the ledger agree with the sale. Each line takes its quantity from a production batch of its product
+ * (takeFromBatches in shared: the batch picked on the line, then stock not tied to a batch, then the oldest other
+ * batches that are not on hold or rejected), worked out against the stock as it is without this sale's own rows.
+ * Compares what the sale should hold per product and batch with the ledger rows already written for it, and adds a
+ * row only for each difference; saving twice adds nothing. Removals first, so a refused one stops the save before
+ * anything is added back. Each line's batch_split records where its quantity came from.
+ * A sale saved before sales were followed by batch keeps its rows not tied to a batch, until a batch is picked.
  */
 async function syncStock(c: pg.PoolClient, rec: any, lines: any[], allowNegative = false) {
-  const want = new Map<string, number>();
+  type Slot = { key: string; batch: number | null; qty: number };
+  const slot = (key: string, batch: number | null) => `${key}|${batch ?? ''}`;
+  const have = new Map<string, Slot>();
+  const keysBefore = new Set<string>(); // products this sale already moved
+  const tied = new Set<string>();       // products whose earlier rows carry a batch
+  const r = await c.query(
+    `SELECT item_key, batch_id, SUM(qty_delta) AS q FROM stock_ledger WHERE ref_table=$2 AND ref_id=$1 GROUP BY item_key, batch_id`, [rec.id, SALE_REF]);
+  for (const row of r.rows) {
+    keysBefore.add(row.item_key);
+    if (row.batch_id != null) tied.add(row.item_key);
+    have.set(slot(row.item_key, row.batch_id), { key: row.item_key, batch: row.batch_id, qty: Number(row.q) });
+  }
+  const keys = [...new Set([...lines.filter((l) => l.product_id != null).map((l) => fgKey(l.product_id)), ...keysBefore])].sort();
+  // the per-product lock postLedger takes, held from here: two sales cannot take the same batch at once
+  for (const k of keys) await c.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [k]);
+  const avail = await fgLots(c, { keys, exceptSale: rec.id });
+  const left = new Map(keys.map((k) => [k, {
+    batches: (avail.get(k)?.batches ?? []).map((b) => ({ ...b })), loose: avail.get(k)?.unassigned ?? 0,
+  }]));
+
+  const want = new Map<string, Slot>();
+  const splits: { line_no: number; parts: { batch_id: number | null; qty: number }[] | null }[] = [];
   for (const l of lines) {
     const n = Number(l.qty);
-    if (l.product_id != null && l.qty != null && n) want.set(fgKey(l.product_id), round3((want.get(fgKey(l.product_id)) ?? 0) - n));
+    if (l.product_id == null || l.qty == null || !n) { splits.push({ line_no: l.line_no, parts: null }); continue; }
+    const key = fgKey(l.product_id);
+    const p = left.get(key)!;
+    const legacy = (l.batch_id == null || l.batch_id === '') && keysBefore.has(key) && !tied.has(key);
+    const parts = legacy ? [{ batch_id: null, qty: round3(n) }] : takeFromBatches(n, p.batches, p.loose, l.batch_id);
+    for (const part of parts) {
+      // what this line takes is no longer there for the next one
+      if (part.batch_id == null) p.loose = round3(p.loose - part.qty);
+      else {
+        const b = p.batches.find((x) => x.batch_id === part.batch_id);
+        if (b) b.balance = round3(b.balance - part.qty);
+      }
+      const s = slot(key, part.batch_id);
+      want.set(s, { key, batch: part.batch_id, qty: round3((want.get(s)?.qty ?? 0) - part.qty) });
+    }
+    splits.push({ line_no: l.line_no, parts });
   }
-  const have = new Map<string, number>();
-  const r = await c.query(
-    `SELECT item_key, SUM(qty_delta) AS q FROM stock_ledger WHERE ref_table=$2 AND ref_id=$1 GROUP BY item_key`, [rec.id, SALE_REF]);
-  for (const row of r.rows) have.set(row.item_key, Number(row.q));
 
-  const keys = [...new Set([...want.keys(), ...have.keys()])].sort();
-  const diffs = keys.map((k) => ({ k, diff: round3((want.get(k) ?? 0) - (have.get(k) ?? 0)) }))
+  const slots = [...new Set([...want.keys(), ...have.keys()])].sort();
+  const diffs = slots.map((s) => ({ ...(want.get(s) ?? have.get(s))!, diff: round3((want.get(s)?.qty ?? 0) - (have.get(s)?.qty ?? 0)) }))
     .filter((d) => d.diff !== 0).sort((a, b) => a.diff - b.diff);
-  for (const { k, diff } of diffs) {
+  for (const d of diffs) {
     await postLedger(c, {
-      itemKey: k, qty: diff, moveType: have.has(k) ? 'sale_correction' : 'sale',
+      itemKey: d.key, qty: d.diff, moveType: keysBefore.has(d.key) ? 'sale_correction' : 'sale', batchId: d.batch,
       refTable: SALE_REF, refId: rec.id, note: rec.invoice_no, entryDate: rec.dispatch_date ?? rec.sale_date,
     }, allowNegative);
   }
-  const posted = [...want.values()].some((q) => q !== 0);
+  for (const sp of splits) {
+    await c.query(`UPDATE sale_lines SET batch_split = $1 WHERE sale_id = $2 AND line_no = $3`,
+      [sp.parts ? JSON.stringify(sp.parts) : null, rec.id, sp.line_no]);
+  }
+  const posted = [...want.values()].some((w) => w.qty !== 0);
   return posted === rec.posted ? rec : updateRow(c, 'sales', rec.id, { posted });
 }
 
@@ -255,11 +297,18 @@ export function salesRoutes(app: FastifyInstance) {
     const rec = (await pool.query(`${SELECT} WHERE s.id=$1`, [id])).rows[0];
     if (!rec) return reply.code(404).send({ error: 'Sale not found' });
     const ledger = await pool.query(
-      `SELECT l.id, l.ts, l.entry_date, l.item_key, l.qty_delta, l.move_type, m.name AS item_name, m.data->>'unit' AS unit
+      `SELECT l.id, l.ts, l.entry_date, l.item_key, l.qty_delta, l.move_type, l.batch_id, m.name AS item_name, m.data->>'unit' AS unit
          FROM stock_ledger l
          LEFT JOIN master_items m ON m.id::text = split_part(l.item_key, ':', 2)
         WHERE l.ref_table=$2 AND l.ref_id=$1 ORDER BY l.id`, [id, SALE_REF]);
-    return { ...rec, lines: await linesOf(pool, id), ledger: ledger.rows, payments: await paymentsOf(pool, id) };
+    // each line with the batches its quantity came from, and their seed lots and suppliers (the trace)
+    const lines = await withBatches(pool, await linesOf(pool, id));
+    // batch_stock: per product of this sale, its batches as a re-save sees them (this sale's own stock rows left out),
+    // so the form previews the same split the server will make
+    const keys = [...new Set([...lines.filter((l: any) => l.product_id != null).map((l: any) => `fg:${l.product_id}`),
+      ...ledger.rows.map((r) => r.item_key).filter((k: string) => k.startsWith('fg:'))])];
+    const batch_stock = keys.length ? Object.fromEntries(await fgLots(pool, { keys, exceptSale: id })) : {};
+    return { ...rec, lines, ledger: ledger.rows, payments: await paymentsOf(pool, id), batch_stock };
   });
 
   // The invoice as a printable page (A4). ?print=1 opens the browser's print window by itself (Save as PDF there).
@@ -271,7 +320,7 @@ export function salesRoutes(app: FastifyInstance) {
       ? (await pool.query(`SELECT * FROM master_items WHERE id=$1`, [rec.customer_id])).rows[0] : null;
     const business = (await pool.query(
       `SELECT * FROM master_items WHERE kind='business' AND active ORDER BY id LIMIT 1`)).rows[0] ?? null;
-    const html = invoiceHtml({ sale: rec, lines: await linesOf(pool, id), payments: await paymentsOf(pool, id), customer, business, autoPrint: (req.query as any)?.print === '1' });
+    const html = invoiceHtml({ sale: rec, lines: await withBatches(pool, await linesOf(pool, id)), payments: await paymentsOf(pool, id), customer, business, autoPrint: (req.query as any)?.print === '1' });
     return reply.type('text/html; charset=utf-8').send(html);
   });
 

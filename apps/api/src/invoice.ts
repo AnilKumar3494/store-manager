@@ -54,6 +54,20 @@ function partyLines(p: any): string[] {
     d.gstin && `GSTIN: ${d.gstin}`].filter(Boolean);
 }
 
+/**
+ * The production batch(es) a line came from, small under the product: "Batch B-20261204-001 · Grade A", or with the
+ * quantity of each when it came from more than one. Uses the fixed batch number (the batch's name can renumber).
+ * Nothing when the line is not tied to a batch.
+ */
+function batchText(l: any): string {
+  const parts = (l.batches ?? []).filter((b: any) => b.batch_id != null);
+  if (!parts.length) return '';
+  const one = (b: any) => [b.batch_no ?? `#${b.batch_id}`, b.grade ? `Grade ${b.grade}` : ''].filter(Boolean).join(' · ');
+  const text = parts.length === 1 ? `Batch ${one(parts[0])}`
+    : `Batches ${parts.map((b: any) => `${one(b)} (${qtyText(b.qty)}${l.unit ? ` ${l.unit}` : ''})`).join(', ')}`;
+  return `<div class="muted small">${esc(text)}</div>`;
+}
+
 export function invoiceHtml({ sale, lines, payments = [], customer, business, autoPrint }: {
   sale: any; lines: any[]; payments?: any[]; customer: any; business: any; autoPrint?: boolean;
 }): string {
@@ -69,7 +83,7 @@ export function invoiceHtml({ sale, lines, payments = [], customer, business, au
   const rows = lines.map((l, i) => {
     const cells = [
       `<td>${i + 1}</td>`,
-      `<td class="name">${esc(l.product_name ?? (l.product_id ? `Product #${l.product_id}` : '-'))}</td>`,
+      `<td class="name">${esc(l.product_name ?? (l.product_id ? `Product #${l.product_id}` : '-'))}${batchText(l)}</td>`,
       `<td>${esc(l.packaging_size ?? '')}</td>`,
       `<td class="r">${qtyText(l.qty)} ${esc(l.unit ?? '')}</td>`,
       `<td class="r">${num(l.rate)}</td>`,
@@ -119,6 +133,7 @@ export function invoiceHtml({ sale, lines, payments = [], customer, business, au
   h1 { font-size: 18px; margin: 0 0 6px; text-align: right; text-transform: uppercase; letter-spacing: 0.04em; }
   .meta { text-align: right; line-height: 1.6; }
   .muted { color: #667269; }
+  .small { font-size: 11px; font-weight: 400; margin-top: 2px; }
   .party { margin: 16px 0; line-height: 1.5; }
   .party .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #667269; }
   .party .who { font-weight: 700; font-size: 15px; }

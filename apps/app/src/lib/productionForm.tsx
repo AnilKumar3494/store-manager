@@ -1,13 +1,14 @@
 // Shared by the new-batch and detail screens of Production. Nothing is required.
-import React from 'react';
+import React, { useContext } from 'react';
 import { View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { GRADES, batchMinutes, cleanNumber, rawKey, yieldPct } from '@oilstore/shared';
 import { api } from './api';
-import { FormFields, useMasters, type Choice, type FieldDef } from './form';
+import { BadFieldContext, FormFields, ListField, useMasters, type Choice, type FieldDef } from './form';
 import { Photos } from './photos';
+import { QUALITY_CHOICES } from './fgLots';
 import { colors, styles } from './theme';
-import { Stat, Txt, fmt, stockLevel, toYmd, today, withLink } from './ui';
+import { Btn, Input, Stat, Txt, fmt, stockLevel, toYmd, today, withLink } from './ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 
@@ -42,6 +43,13 @@ export const outputFields: FieldDef[] = [
   { key: 'cake_kg', label: 'Oil cake output (kg)', type: 'number', hint: 'Added to finished goods stock' },
 ];
 
+// the quality check of the batch's oil and oil cake: on hold or rejected = not picked by itself for a sale
+export const qualityFields: FieldDef[] = [
+  { key: 'quality_status', label: 'Status', type: 'chips', choices: QUALITY_CHOICES,
+    hint: 'On Hold or Rejected: a sale does not take from this batch by itself, and picking it shows a warning. Empty = not checked.' },
+  { key: 'quality_note', label: 'Quality note', type: 'multiline', placeholder: 'Taste, smell, colour, test result' },
+];
+
 export const wastageFields: FieldDef[] = [
   { key: 'wastage_kg', label: 'Material wastage (kg)', type: 'number' },
   { key: 'damage_qty', label: 'Damage quantity', type: 'number' },
@@ -49,14 +57,17 @@ export const wastageFields: FieldDef[] = [
   { key: 'remarks', label: 'Remarks', type: 'multiline' },
 ];
 
-const productionFields = [...batchFields, ...inputFields, ...timeFields, ...outputFields, ...wastageFields];
+const productionFields = [...batchFields, ...inputFields, ...timeFields, ...outputFields, ...qualityFields, ...wastageFields];
 
 /**
  * Form values from a saved batch (empty text where nothing is set). Start and end show the clock time
  * as it was typed, so they always agree with the production date, whatever time zone the device is in.
+ * extra_lots: more source lots, [{ lot_id, kg }] as text; the source lot above gives the rest of the input.
  */
-export const productionValues = (rec: any = {}) =>
-  Object.fromEntries(productionFields.map((f) => [f.key, rec[f.key] ?? ''])) as Record<string, any>;
+export const productionValues = (rec: any = {}) => ({
+  ...Object.fromEntries(productionFields.map((f) => [f.key, rec[f.key] ?? ''])),
+  extra_lots: (Array.isArray(rec.extra_lots) ? rec.extra_lots : []).map((e: any) => ({ lot_id: e?.lot_id ?? '', kg: e?.kg == null ? '' : String(e.kg) })),
+}) as Record<string, any>;
 
 /** Minutes since midnight of an HH:MM text, or null. */
 const minutes = (hm: any) => {
@@ -148,6 +159,12 @@ export function ProductionForm({ values, onChange, saved, files, onFiles }: {
     return m.length === 1 ? m[0].id : '';
   };
 
+  // More source lots: each gives the kg typed; the source lot above gives the rest of the input quantity
+  const extras: { lot_id: any; kg: any }[] = Array.isArray(values.extra_lots) ? values.extra_lots : [];
+  const extraKg = extras.reduce((t, e) => t + (Number(cleanNumber(e.kg)) || 0), 0);
+  const input = set(values.input_qty_kg) ? Number(cleanNumber(values.input_qty_kg)) || 0 : 0;
+  const mainKg = extras.length ? Math.max(Math.round((input - extraKg) * 1000) / 1000, 0) : input;
+
   // What the picked lot holds before and after this batch. On a saved batch the lot's figure already has this
   // batch's own earlier use taken out, so that is added back first (its stock rows against this lot).
   const lotHint = ((): Partial<FieldDef> | null => {
@@ -157,8 +174,7 @@ export function ProductionForm({ values, onChange, saved, files, onFiles }: {
       .filter((r: any) => String(r.item_key).startsWith('raw:') && same(r.lot_id, values.lot_id))
       .reduce((s: number, r: any) => s + Number(r.qty_delta), 0);
     const before = Math.round(((picked?.balance ?? 0) + taken) * 1000) / 1000; // a lot not listed has none left
-    const input = set(values.input_qty_kg) ? Number(cleanNumber(values.input_qty_kg)) : 0;
-    return { stock: stockLevel(before, input, unit, 'left in this lot', 'after this batch') };
+    return { stock: stockLevel(before, mainKg, unit, 'left in this lot', 'after this batch') };
   })();
   // a product added from this form with "+ Add new…" is set up to fit: its type, and the batch's material
   const newProduct = (type: string) => ({ product_type: type, ...(set(values.material_id) ? { material_id: values.material_id } : {}) });
@@ -173,7 +189,13 @@ export function ProductionForm({ values, onChange, saved, files, onFiles }: {
           : set(values.material_id) ? 'No lot of this material has stock left.' : 'No lot has stock left.',
       };
     }
-    if (f.key === 'input_qty_kg' && lotHint) return { ...f, ...lotHint };
+    if (f.key === 'input_qty_kg') {
+      const rest = extras.length
+        ? { hint: extraKg > input ? 'The other lots below add up to more than the input quantity: the source lot gives nothing.'
+              : `Total input. The source lot above gives the rest: ${fmt(mainKg, 3)} kg.`, warn: extraKg > input }
+        : {};
+      return { ...f, ...(lotHint ?? {}), ...rest };
+    }
     // the lot's intake reading, to compare with; it is not filled in
     if (f.key === 'input_moisture' && picked?.moisture_pct != null) {
       return { ...f, hint: `Measured at production. This lot was ${fmt(picked.moisture_pct)}% at intake.` };
@@ -220,6 +242,7 @@ export function ProductionForm({ values, onChange, saved, files, onFiles }: {
 
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Raw Material Used</Txt>
       {section(inputFields)}
+      <ExtraLots values={values} onChange={onChange} lotsOf={lotsOf} owner={owner} saved={saved} />
       {/* a field sizes itself for the form grid, so the photos sit in a grid of their own */}
       <View style={styles.formGrid}>
         <Photos base="/production/files" owner="batch_id" ownerId={saved?.id} kind="moisture" label="Moisture photo"
@@ -232,6 +255,9 @@ export function ProductionForm({ values, onChange, saved, files, onFiles }: {
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Output</Txt>
       {section(outputFields, true)}
 
+      <Txt bold color={colors.primary} style={styles.sectionTitle}>Quality Check</Txt>
+      {section(qualityFields)}
+
       <Txt bold color={colors.primary} style={styles.sectionTitle}>Wastage and Remarks</Txt>
       <Txt muted>{withLink('For the record only: wastage and damage do not change stock.', 'Take damaged stock out in Stock > Adjust', '/stock/adjust')}</Txt>
       {section(wastageFields)}
@@ -239,6 +265,69 @@ export function ProductionForm({ values, onChange, saved, files, onFiles }: {
         <Stat label="Total production time" value={duration(batchMinutes(values.start_time, values.end_time))} />
         <Stat label="Oil yield" value={fmt(yieldPct(values.oil_litres, values.input_qty_kg))} unit="L per 100 kg" />
         <Stat label="Oil cake yield" value={fmt(yieldPct(values.cake_kg, values.input_qty_kg))} unit="%" />
+      </View>
+    </>
+  );
+}
+
+/**
+ * More source lots for one batch (seed from two purchases crushed together): each line is a lot and the kg taken from
+ * it; the source lot above gives the rest of the input quantity. Offered: the material's lots that still hold stock,
+ * oldest first, without the ones already picked. Nothing is required; an empty line is dropped when saved.
+ */
+function ExtraLots({ values, onChange, lotsOf, owner, saved }: {
+  values: Record<string, any>; onChange: (key: string, v: any) => void; saved?: any;
+  lotsOf: (materialId: any) => any[]; owner: (lotId: any) => any;
+}) {
+  const bad = useContext(BadFieldContext);
+  const list: { lot_id: any; kg: any }[] = Array.isArray(values.extra_lots) ? values.extra_lots : [];
+  const put = (next: { lot_id: any; kg: any }[]) => onChange('extra_lots', next);
+  const setLine = (i: number, k: 'lot_id' | 'kg', v: any) => put(list.map((e, j) => (j === i ? { ...e, [k]: v } : e)));
+  const add = () => {
+    // the next oldest lot of the material that is not picked yet
+    const used = [values.lot_id, ...list.map((e) => e.lot_id)].map(String);
+    const next = set(values.material_id) ? lotsOf(values.material_id).find((l) => !used.includes(String(l.lot_id))) : undefined;
+    put([...list, { lot_id: next?.lot_id ?? '', kg: '' }]);
+  };
+  const choicesFor = (i: number): Choice[] => {
+    const taken = [values.lot_id, ...list.filter((_, j) => j !== i).map((e) => e.lot_id)].map(String);
+    const all = set(values.material_id) ? lotsOf(values.material_id) : [];
+    const c: Choice[] = all.filter((l) => !taken.includes(String(l.lot_id))).map((l) => ({
+      value: l.lot_id, label: l.short_name, detail: `${fmt(l.balance, 3)} kg left`, detailTone: Number(l.balance) > 0 ? 'ok' : 'bad',
+    }));
+    const cur = list[i]?.lot_id;
+    if (set(cur) && !c.some((x) => same(x.value, cur))) {
+      c.push({ value: cur, label: saved?.extra_lot_names?.[cur] ?? `Lot #${cur}`, detail: 'None left', detailTone: 'bad' });
+    }
+    return c;
+  };
+  // what a lot holds before this batch (its own earlier use added back) and after the kg typed here
+  const pill = (e: { lot_id: any; kg: any }) => {
+    if (!set(e.lot_id)) return null;
+    const lot = owner(e.lot_id)?.lots.find((l: any) => same(l.lot_id, e.lot_id));
+    const taken = -(saved?.ledger ?? []).filter((r: any) => String(r.item_key).startsWith('raw:') && same(r.lot_id, e.lot_id))
+      .reduce((t: number, r: any) => t + Number(r.qty_delta), 0);
+    return stockLevel(Math.round(((lot?.balance ?? 0) + taken) * 1000) / 1000, Number(cleanNumber(e.kg)) || 0, 'kg', 'left in this lot', 'after this batch');
+  };
+  return (
+    <>
+      {list.map((e, i) => (
+        <View key={i} style={styles.extraLot}>
+          <View style={styles.payHead}>
+            <Txt bold color={colors.primary}>Also Taken From Lot {i + 2}</Txt>
+            <Btn small kind="ghost" label="Remove" onPress={() => put(list.filter((_, j) => j !== i))} />
+          </View>
+          <View style={styles.formGrid}>
+            <ListField label="Lot" value={e.lot_id} onChange={(v) => setLine(i, 'lot_id', v)} choices={choicesFor(i)}
+              hint={set(values.material_id) ? 'Tap a lot; tap the picked one again for none.' : 'Pick the raw material first: its lots are listed here.'} />
+            <Input label="Quantity From This Lot (kg)" value={String(e.kg ?? '')} onChangeText={(v) => setLine(i, 'kg', v)}
+              keyboardType="decimal-pad" stock={pill(e)} hint="Part of the input quantity above"
+              error={bad.field === 'extra_lots' && bad.line === i ? bad.text : undefined} />
+          </View>
+        </View>
+      ))}
+      <View style={styles.screenActions}>
+        <Btn small kind="ghost" label="+ Take From Another Lot Too" onPress={add} />
       </View>
     </>
   );

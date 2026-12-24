@@ -11,6 +11,7 @@ import { dashboardRoutes } from './dashboard.js';
 import { salesRoutes } from './sales.js';
 import { reviewRoutes } from './reviews.js';
 import { salesReportRoutes } from './salesReports.js';
+import { traceRoutes } from './trace.js';
 import { InsufficientStock } from './ledger.js';
 
 const app = Fastify({ logger: true });
@@ -46,5 +47,6 @@ dashboardRoutes(app);
 salesRoutes(app);
 reviewRoutes(app);
 salesReportRoutes(app);
+traceRoutes(app);
 
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });

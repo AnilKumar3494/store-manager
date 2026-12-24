@@ -150,7 +150,7 @@ export function Badge({ label, tone = 'neutral', onPress }: { label: string; ton
 }
 
 export const statusTone = (st?: string | null): Tone =>
-  ({ Accepted: 'ok', posted: 'ok', approved: 'ok', Paid: 'ok', 'Needs review': 'warn', Pending: 'warn', pending: 'warn', Unpaid: 'bad',
+  ({ Accepted: 'ok', posted: 'ok', approved: 'ok', Paid: 'ok', Released: 'ok', 'On hold': 'warn', 'Needs review': 'warn', Pending: 'warn', pending: 'warn', Unpaid: 'bad',
      Partial: 'warn', Rejected: 'bad', rejected: 'bad', submitted: 'warn' } as Record<string, Tone>)[st ?? ''] ?? 'neutral';
 
 export function Banner({ tone = 'info', children }: { tone?: Tone; children: React.ReactNode }) {
