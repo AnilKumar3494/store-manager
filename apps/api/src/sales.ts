@@ -6,6 +6,7 @@ import { PAYMENT_STATUSES, SALE_REF, cleanNumber, fgKey, paymentState, saleCompu
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 import { invoiceHtml } from './invoice.js';
+import { afterDayId, limitOf, pageOf } from './paging.js';
 
 // payment_status, payment_mode and amount_paid are not taken from the body: the server works them out from the
 // sale's payments (sale_payments, syncPayments below)
@@ -190,9 +191,19 @@ async function syncStock(c: pg.PoolClient, rec: any, lines: any[], allowNegative
 
 export function salesRoutes(app: FastifyInstance) {
   // ?from=&to= (YYYY-MM-DD, by sale date; none: the day it was entered), ?payment=Paid|Partial|Unpaid|none, ?customer_id=
+  // ?limit= and ?after= (day_id of the last row) load it a page at a time (paging.ts); without ?limit= the newest 500
   app.get('/sales', async (req) => {
-    const r = await pool.query(`${SELECT} WHERE ${WHERE} ORDER BY ${DAY} DESC, s.id DESC LIMIT 500`, whereArgs(req.query));
-    return r.rows;
+    const limit = limitOf(req.query);
+    const [afterDay, afterSale] = afterDayId(req.query);
+    const args = whereArgs(req.query);
+    const r = await pool.query(
+      `${SELECT} WHERE ${WHERE} AND ($5::date IS NULL OR (${DAY}, s.id) < ($5::date, $6::int))
+        ORDER BY ${DAY} DESC, s.id DESC LIMIT $7`,
+      [...args, afterDay, afterSale, (limit ?? 499) + 1],
+    );
+    if (limit == null) return r.rows;
+    const total = afterDay == null ? Number((await pool.query(`SELECT count(*) AS n FROM sales s WHERE ${WHERE}`, args)).rows[0].n) : null;
+    return pageOf(r.rows, limit, (x: any) => `${x.day}_${x.id}`, total);
   });
 
   // Totals of the sales the list shows (same filters, no row limit), and per payment status the count and value

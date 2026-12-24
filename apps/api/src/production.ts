@@ -7,6 +7,7 @@ import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
 import { attachFiles, fileRoutes, filesOf, type FileSpec } from './files.js';
+import { afterId, limitOf, pageOf } from './paging.js';
 
 // Photos of a batch: the moisture meter reading taken at production (its own, not the intake lot's)
 export const BATCH_FILES: FileSpec = { base: '/production/files', table: 'batch_files', owner: 'batch_id', kinds: ['moisture'] };
@@ -152,15 +153,24 @@ export function productionRoutes(app: FastifyInstance) {
   // ?from=YYYY-MM-DD&to=YYYY-MM-DD limit by production date (batches without one: the day they were entered)
   // ?status=open|closed|draft limits by where the batch stands; status=open ignores the dates,
   // so a batch still open from an earlier day is always listed
+  // ?limit= and ?after= load it a page at a time (paging.ts); without ?limit= the newest 500 as a plain list
   app.get('/production', async (req) => {
     const { from, to } = req.query as any;
+    const limit = limitOf(req.query);
+    const after = afterId(req.query);
+    const where = `((($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)) OR $3::text = 'open')
+         AND ($3::text IS NULL OR ${BATCH_STATUS} = $3)`;
+    const args = [from || null, to || null, statusOf(req.query)];
+    // the page's batches are picked first from batches alone, so names, lots and money are worked out for those only
     const r = await pool.query(
-      `${SELECT} WHERE ((($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)) OR $3::text = 'open')
-         AND ($3::text IS NULL OR ${BATCH_STATUS} = $3)
-       ORDER BY b.id DESC LIMIT 500`,
-      [from || null, to || null, statusOf(req.query)],
+      `WITH page AS MATERIALIZED (
+         SELECT b.id FROM batches b WHERE ${where} AND ($4::int IS NULL OR b.id < $4) ORDER BY b.id DESC LIMIT $5)
+       ${SELECT} WHERE b.id IN (SELECT id FROM page) ORDER BY b.id DESC`,
+      [...args, after, (limit ?? 499) + 1],
     );
-    return r.rows;
+    if (limit == null) return r.rows;
+    const total = after == null ? Number((await pool.query(`SELECT count(*) AS n FROM batches b WHERE ${where}`, args)).rows[0].n) : null;
+    return pageOf(r.rows, limit, (x: any) => String(x.id), total);
   });
 
   // Totals of the batches in a period (same date rule and ?status= as the list), and the oil made per oil product.

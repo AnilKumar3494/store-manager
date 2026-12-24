@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { BATCH_STATUSES, yieldPct } from '@oilstore/shared';
 import { api } from '@/lib/api';
+import { MoreRows, usePaged } from '@/lib/paging';
 import { DraftLinks } from '@/lib/drafts';
 import { DateRange } from '@/lib/form';
 import { duration } from '@/lib/productionForm';
@@ -66,7 +67,8 @@ export default function ProductionList() {
   const [status, setStatus] = useState('open'); // where the batch stands: open | closed | draft, or 'all'
   const pick = (s: string) => { setStatus(s); if (s === 'all') { setFrom(''); setTo(''); } };
   const query = `from=${from}&to=${to}&status=${status}`;
-  const { data, error } = useQuery({ queryKey: ['production', from, to, status], queryFn: () => api<any[]>(`/production?${query}`) });
+  const list = usePaged(['production', 'list', from, to, status], `/production?${query}`); // 50 at a time
+  const { rows: data, error } = list;
   const { data: summary } = useQuery({ queryKey: ['production', 'summary', from, to, status], queryFn: () => api(`/production/summary?${query}`) });
   // each chip says how many batches it holds
   const chips = [...BATCH_STATUSES, { value: 'all', label: 'All' }]
@@ -83,6 +85,7 @@ export default function ProductionList() {
       {status === 'open' ? <Txt muted>Open batches of every day are shown, whatever the dates above.</Txt> : null}
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       <DataList rows={error ? [] : data} cols={cols} onPress={(r) => router.navigate(`/production/${r.id}` as any)} empty={name || days ? `No ${name ? `${name} ` : ''}batches${days}.` : 'No production batches yet.'} />
+      {!error && data ? <MoreRows shown={data.length} total={list.total} more={list.more} loading={list.loading} onMore={list.loadMore} /> : null}
       {!error && summary?.totals?.batches ? <Summary s={summary} title={`Totals of ${name ?? 'all'} batches${days}`} /> : null}
     </Screen>
   );

@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
 import { intakeNet, measuredZero } from '@oilstore/shared';
-import { api } from '@/lib/api';
 import { DraftLinks } from '@/lib/drafts';
+import { MoreRows, usePaged } from '@/lib/paging';
 import { DateRange } from '@/lib/form';
 import { font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, DataList, Screen, Txt, dateStr, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
@@ -13,7 +12,8 @@ export default function IntakeList() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [notice, setNotice] = useState('');
-  const { data, error } = useQuery({ queryKey: ['intake', from, to], queryFn: () => api<any[]>(`/intake?from=${from}&to=${to}`) });
+  const list = usePaged(['intake', 'list', from, to], `/intake?from=${from}&to=${to}`); // 50 at a time
+  const { rows: data, error } = list;
 
   const cols: Col[] = [
     { key: 'purchase_date', label: 'Date', min: 5.5, render: (r) => <Txt>{dateStr(r.purchase_date)}</Txt> },
@@ -50,6 +50,7 @@ export default function IntakeList() {
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       <DataList rows={error ? [] : data} cols={cols} onPress={(r) => router.navigate(`/intake/${r.id}` as any)} empty="No intake entries yet." />
+      {!error && data ? <MoreRows shown={data.length} total={list.total} more={list.more} loading={list.loading} onMore={list.loadMore} /> : null}
     </Screen>
   );
 }

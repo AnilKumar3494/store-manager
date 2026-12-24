@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
 import { INTAKE_REF, MOVE_LABELS, SALE_REF } from '@oilstore/shared';
-import { api } from '@/lib/api';
+import { MoreRows, usePaged } from '@/lib/paging';
 import { DateRange } from '@/lib/form';
 import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, DataList, KV, Screen, Txt, dateStr, dateTime, errText, fmt, type Col } from '@/lib/ui';
@@ -33,10 +32,9 @@ export default function StockLedger() {
   const key = item_key ?? '';
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const { data, error } = useQuery({
-    queryKey: ['stock', 'ledger', key, from, to], staleTime: 0,
-    queryFn: () => api<any>(`/stock/ledger?item_key=${encodeURIComponent(key)}&from=${from}&to=${to}`),
-  });
+  // 50 rows at a time; the item, opening and closing come with the first page
+  const list = usePaged(['stock', 'ledger', key, from, to], `/stock/ledger?item_key=${encodeURIComponent(key)}&from=${from}&to=${to}`);
+  const { first: data, error } = list;
   const item = data?.item;
   const unit = item?.unit ?? '';
   const actions = (
@@ -59,8 +57,9 @@ export default function StockLedger() {
           {data.later ? <Txt muted size={font.sm}>Rows dated after today are listed but not counted in today's stock until that day.</Txt> : null}
         </Card>
       ) : null}
-      <DataList rows={error ? [] : data?.rows} cols={cols} empty="No movements in this period."
+      <DataList rows={error ? [] : list.rows} cols={cols} empty="No movements in this period."
         onPress={(r) => { if (OPENS[r.ref_table] && r.ref_id != null) router.navigate(`${OPENS[r.ref_table]}/${r.ref_id}` as any); }} />
+      {!error && list.rows ? <MoreRows shown={list.rows.length} total={list.total} more={list.more} loading={list.loading} onMore={list.loadMore} /> : null}
     </Screen>
   );
 }

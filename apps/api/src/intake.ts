@@ -6,6 +6,7 @@ import { INTAKE_REF, intakeNet, intakeTotal, rawKey, cleanNumber } from '@oilsto
 import { audit, insertRow, pick, pool, tx, updateRow } from './db.js';
 import { postLedger } from './ledger.js';
 import { attachFiles, fileRoutes, filesOf, type FileSpec } from './files.js';
+import { afterId, limitOf, pageOf } from './paging.js';
 
 const COLS = [
   'purchase_date', 'invoice_no', 'material_id', 'grade', 'qty_kg', 'rate_per_kg',
@@ -81,14 +82,33 @@ export const INTAKE_FILES: FileSpec = { base: '/intake/files', table: 'intake_fi
 
 export function intakeRoutes(app: FastifyInstance) {
   // ?from=YYYY-MM-DD&to=YYYY-MM-DD limit by purchase date (entries without one: the day they were entered)
+  // ?limit= and ?after= load it a page at a time (paging.ts); without ?limit= the newest 500 as a plain list
   app.get('/intake', async (req) => {
     const { from, to } = req.query as any;
+    const limit = limitOf(req.query);
+    const after = afterId(req.query);
+    const where = `($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)`;
+    const args = [from || null, to || null];
     const r = await pool.query(
-      `${SELECT} WHERE ($1::date IS NULL OR ${DAY} >= $1) AND ($2::date IS NULL OR ${DAY} <= $2)
-       ORDER BY i.id DESC LIMIT 500`,
-      [from || null, to || null],
+      `${SELECT} WHERE ${where} AND ($3::int IS NULL OR i.id < $3) ORDER BY i.id DESC LIMIT $4`,
+      [...args, after, (limit ?? 499) + 1],
     );
-    return r.rows;
+    if (limit == null) return r.rows;
+    const total = after == null ? Number((await pool.query(`SELECT count(*) AS n FROM intake i WHERE ${where}`, args)).rows[0].n) : null;
+    return pageOf(r.rows, limit, (x: any) => String(x.id), total);
+  });
+
+  // For the form's pre-fill (lib/intakeForm.tsx): the two newest entries of every supplier + material pair, newest first.
+  // Two, so the entry being edited can be left out and the one before it still found; a supplier's newest entry is
+  // always among them. Entries with no supplier are left out.
+  app.get('/intake/recent', async () => {
+    const r = await pool.query(
+      `SELECT * FROM (
+         SELECT x.*, row_number() OVER (PARTITION BY x.supplier_id, x.material_id ORDER BY x.id DESC) AS nth
+           FROM (${SELECT} WHERE i.supplier_id IS NOT NULL) x) y
+        WHERE nth <= 2 ORDER BY id DESC`,
+    );
+    return r.rows.map(({ nth, ...row }) => row);
   });
 
   // One entry, with the stock ledger rows it caused and its photos, each with its kind (archived ones left out)

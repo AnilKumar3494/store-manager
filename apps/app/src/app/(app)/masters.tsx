@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { DraftBanner, DraftLinks, useDraft } from '@/lib/drafts';
 import { FormFields, nameWarning, useMasters, useValues, type FieldDef } from '@/lib/form';
 import { colors, styles } from '@/lib/theme';
-import { Badge, Banner, Btn, Card, Chips, DataList, Screen, Txt, errText, fmt, money, titleCase, type Col } from '@/lib/ui';
+import { Badge, Banner, Btn, Card, Chips, DataList, Input, Screen, Txt, errText, fmt, money, titleCase, type Col } from '@/lib/ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 const minStock: FieldDef = { key: 'min_stock', label: 'Minimum stock level', type: 'number', hint: 'Used later for low-stock alerts' };
@@ -22,6 +22,16 @@ const addressFields: FieldDef[] = [
   { key: 'pin', label: 'PIN code', keyboard: 'number-pad' },
 ];
 const PARTY = ['supplier', 'customer', 'business'];
+
+// Search in a list: the name, and for customers, suppliers and our business their contact and address fields too.
+// Capitals, spaces around and doubled spaces are ignored; a phone or PIN also matches with its spaces left out.
+const SEARCH_KEYS = ['phone', 'email', 'gstin', 'address1', 'address2', 'location', 'mandal', 'district', 'state', 'pin'];
+const plain = (x: any) => String(x ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+function matches(item: any, search: string) {
+  const want = plain(search);
+  const texts = [item.name, ...(PARTY.includes(item.kind) ? SEARCH_KEYS.map((k) => item.data?.[k]) : [])].map(plain).filter(Boolean);
+  return texts.some((t) => t.includes(want) || t.replace(/ /g, '').includes(want.replace(/ /g, '')));
+}
 
 /** One form value as compared for "changed": empty, null and missing are the same, 5 and '5' are the same. */
 const norm = (x: any) => (x == null ? '' : typeof x === 'object' ? JSON.stringify(x) : String(x));
@@ -156,7 +166,10 @@ export default function Masters() {
   // inactive items are hidden from the list until asked for (they are never deleted: records still use them)
   const [showInactive, setShowInactive] = useState(false);
   const inactive = (data ?? []).filter((x) => !x.active).length;
-  const rows = showInactive ? data : data?.filter((x) => x.active);
+  // search: kept while switching lists, so one name can be looked up in Customers, then Suppliers
+  const [search, setSearch] = useState('');
+  const listed = showInactive ? data : data?.filter((x) => x.active);
+  const rows = search.trim() ? listed?.filter((x) => matches(x, search)) : listed;
   const meta = MASTER_KINDS.find((k) => k.kind === kind)!;
   const single = meta.single; // "GST rate" keeps its capitals
   // a yellow line under Name while it is empty or already in this list (inactive items too, the item itself left out)
@@ -321,7 +334,15 @@ export default function Masters() {
             options={[{ value: 'active', label: 'Active' }, { value: 'all', label: `Show Inactive (${inactive})` }]} />
         </View>
       ) : null}
-      <DataList rows={loadError ? [] : rows} onPress={open} detail={ask} empty={`No ${meta.label.toLowerCase()} yet.`} cols={kind === 'product' || kind === 'material' ? [
+      <View style={styles.filterRow}>
+        <Input value={search} onChangeText={(x) => { setSearch(x); setAsking(null); }} placeholder={`Search ${meta.label}`}
+          style={styles.searchInput} autoCorrect={false} autoCapitalize="none" />
+        {search.trim() && listed ? <Txt muted>{`${fmt(rows?.length ?? 0)} of ${fmt(listed.length)}`}</Txt> : null}
+        {search ? <Btn small kind="ghost" label="Clear" onPress={() => setSearch('')} /> : null}
+      </View>
+      <DataList rows={loadError ? [] : rows} onPress={open} detail={ask}
+        empty={search.trim() && listed?.length ? `No ${meta.label.toLowerCase()} match "${search.trim()}".` : `No ${meta.label.toLowerCase()} yet.`}
+        cols={kind === 'product' || kind === 'material' ? [
         ...(kind === 'product' ? productCols(materials) : materialCols(products, stock)),
         status,
       ] : [

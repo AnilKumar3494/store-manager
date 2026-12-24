@@ -85,7 +85,7 @@ export function IntakeForm({ values, onChange, intakeId, files, onFiles }: {
   };
   const [rateFromMarket, setRateFromMarket] = useState(false); // the rate shown was filled from the market price
   // earlier entries, newest first, to copy from
-  const { data: recent } = useQuery({ queryKey: ['intake', 'recent'], queryFn: () => api<any[]>('/intake'), staleTime: 60_000 });
+  const { data: recent } = useQuery({ queryKey: ['intake', 'recent'], queryFn: () => api<any[]>('/intake/recent'), staleTime: 60_000 });
   // fields this form filled in by itself, with the value it put there. A field the user changes leaves this list,
   // so picking another supplier or material replaces only what the form filled, never what was typed.
   const auto = useRef<Record<string, any>>({});

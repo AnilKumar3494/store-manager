@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { PAYMENT_STATUSES, balanceDue } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { DraftLinks } from '@/lib/drafts';
+import { MoreRows, usePaged } from '@/lib/paging';
 import { DateRange, useMasters } from '@/lib/form';
 import { font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Chips, DataList, Screen, Stat, Txt, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
@@ -54,7 +55,8 @@ export default function SalesList() {
   const customer = /^\d+$/.test(String(params.customer_id ?? '')) ? String(params.customer_id) : '';
   const [payment, setPayment] = useState('all'); // Paid | Partial | Unpaid, or 'all'
   const query = `from=${from}&to=${to}&payment=${payment}&customer_id=${customer}`;
-  const { data, error } = useQuery({ queryKey: ['sales', from, to, payment, customer], queryFn: () => api<any[]>(`/sales?${query}`) });
+  const list = usePaged(['sales', 'list', from, to, payment, customer], `/sales?${query}`); // 50 at a time
+  const { rows: data, error } = list;
   const { data: summary } = useQuery({ queryKey: ['sales', 'summary', from, to, payment, customer], queryFn: () => api<any>(`/sales/summary?${query}`) });
   const { data: customers } = useMasters('customer');
   const customerName = customers?.find((c: any) => String(c.id) === customer)?.name ?? data?.[0]?.customer_name ?? `Customer #${customer}`;
@@ -86,6 +88,7 @@ export default function SalesList() {
       ) : null}
       <DataList rows={error ? [] : data} cols={cols} onPress={(r) => router.navigate(`/sales/${r.id}` as any)}
         empty={from || to || payment !== 'all' || customer ? 'No sales match these dates and filter.' : 'No sales yet.'} />
+      {!error && data ? <MoreRows shown={data.length} total={list.total} more={list.more} loading={list.loading} onMore={list.loadMore} /> : null}
     </Screen>
   );
 }

@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { useShowMore } from '@/lib/paging';
 import { DateRange } from '@/lib/form';
 import { SalesReports } from '@/lib/salesReports';
 import { colors, font, size, styles } from '@/lib/theme';
@@ -414,6 +415,8 @@ export default function Reports() {
     enabled: tab === 'production', // the Sales tab fetches its own
   });
   const rows = error ? [] : data?.rows;
+  // 50 cards at a time (the totals cover every row); a new view or new dates start again from 50
+  const [cards, moreCards] = useShowMore(data && !error ? rows : undefined, `${view}|${from}|${to}`);
   const render = (r: any) => {
     if (view === 'ganuga') return <GanugaCard r={r} rows={data!.rows} totals={data!.totals} />;
     if (view === 'bulls') return <BullCard r={r} rows={data!.rows} />;
@@ -433,8 +436,9 @@ export default function Reports() {
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       {data && !error ? <Totals view={view} t={data.totals} /> : null}
       {/* the rows belong to the view they were fetched for; while another view loads, show the spinner */}
-      <CardGrid items={data && !error ? rows : error ? [] : undefined} render={render} min={size.reportCard}
+      <CardGrid items={data && !error ? cards : error ? [] : undefined} render={render} min={size.reportCard}
         keyOf={(r: any, i) => `${view}-${r.id ?? 'none'}-${r.part ?? ''}-${i}`} empty={EMPTY[view]} />
+      {moreCards}
       </>}
     </Screen>
   );

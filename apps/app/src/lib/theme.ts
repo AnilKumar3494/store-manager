@@ -151,6 +151,8 @@ export const styles = StyleSheet.create({
   cardLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: rem(space.md), paddingVertical: rem(0.125) },
   cardValue: { flexShrink: 1, alignItems: 'flex-end' },
   loader: { margin: rem(space.xl) },
+  // under a list that loads a page at a time: "Showing 50 of 732" and the Load More button
+  moreRows: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: rem(space.md), paddingVertical: rem(space.sm) },
   // what opens under a row: in the table a tinted band, in a card a section below a line
   trDetail: {
     paddingVertical: rem(space.md), paddingHorizontal: rem(space.xl), gap: rem(space.sm),
@@ -289,6 +291,8 @@ export const styles = StyleSheet.create({
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: rem(space.xs) },
   // a filter shown above a list (a badge saying what it is, a button to clear it)
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: rem(space.sm) },
+  // the search box above a list: as wide as a form field, the count and Clear beside it
+  searchInput: { minWidth: rem(size.fieldBasis) },
   reportFoot: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, paddingTop: rem(space.sm), gap: rem(space.xs) },
   // app shell
   shellWide: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },

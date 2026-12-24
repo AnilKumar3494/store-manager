@@ -6,6 +6,7 @@ import { INTAKE_REF, SALE_REF, cleanNumber, splitCount } from '@oilstore/shared'
 import { TODAY_INDIA, balanceOf, postLedger } from './ledger.js';
 import { LOT_JOINS, LOT_NAME } from './intake.js';
 import { BATCH_NAME } from './production.js';
+import { afterDayId, limitOf, pageOf } from './paging.js';
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const isBlank = (v: any) => v === null || v === undefined || String(v).trim() === '';
@@ -112,29 +113,41 @@ export function stockRoutes(app: FastifyInstance) {
 
   // One item's movements, newest first, each with the balance after it.
   // The running balance covers the item's whole history (in stock-date order); from / to only limit what is listed.
+  // ?limit= and ?after= (entry date_id of the last row) load the rows a page at a time (paging.ts): the answer then also
+  // has next and total (rows within the dates; first page only). Without ?limit= the newest 1000 rows, as before.
   app.get('/stock/ledger', async (req) => {
     const { item_key, from, to } = req.query as any;
     const key = item_key ?? '';
+    const limit = limitOf(req.query);
+    const [afterDay, afterRow] = afterDayId(req.query);
+    // the page is picked from the ledger alone (running balance over the whole history first), and only its rows
+    // are then given their lot, batch and sale names
     const r = await pool.query(
-      `SELECT * FROM (
-         SELECT l.id, l.ts, l.entry_date, l.move_type, l.qty_delta, l.note, l.ref_table, l.ref_id, l.lot_id, i.lot_no, ${LOT_NAME} AS lot_name,
-                ${BATCH_NAME} AS batch_name, sa.invoice_no AS sale_invoice, sc.name AS sale_customer,
-                SUM(l.qty_delta) OVER (ORDER BY l.entry_date, l.id) AS balance,
-                l.entry_date > ${TODAY_INDIA} AS later
-           FROM stock_ledger l
-           LEFT JOIN intake i ON i.id = COALESCE(l.lot_id, CASE WHEN l.ref_table='${INTAKE_REF}' THEN l.ref_id END) ${LOT_JOINS}
-           LEFT JOIN batches b ON l.ref_table='batches' AND b.id = l.ref_id
-           LEFT JOIN sales sa ON l.ref_table='${SALE_REF}' AND sa.id = l.ref_id
-           LEFT JOIN master_items sc ON sc.id = sa.customer_id
-          WHERE l.item_key=$1) x
-        WHERE ($2::date IS NULL OR entry_date >= $2) AND ($3::date IS NULL OR entry_date <= $3)
-        ORDER BY entry_date DESC, id DESC LIMIT 1000`,
-      [key, from || null, to || null],
+      `WITH page AS MATERIALIZED (
+         SELECT * FROM (
+           SELECT l.*, SUM(l.qty_delta) OVER (ORDER BY l.entry_date, l.id) AS balance FROM stock_ledger l WHERE l.item_key=$1) x
+          WHERE ($2::date IS NULL OR entry_date >= $2) AND ($3::date IS NULL OR entry_date <= $3)
+            AND ($4::date IS NULL OR (entry_date, id) < ($4::date, $5::int))
+          ORDER BY entry_date DESC, id DESC LIMIT $6)
+       SELECT l.id, l.ts, l.entry_date, l.move_type, l.qty_delta, l.note, l.ref_table, l.ref_id, l.lot_id, i.lot_no, ${LOT_NAME} AS lot_name,
+              ${BATCH_NAME} AS batch_name, sa.invoice_no AS sale_invoice, sc.name AS sale_customer, l.balance,
+              l.entry_date > ${TODAY_INDIA} AS later
+         FROM page l
+         LEFT JOIN intake i ON i.id = COALESCE(l.lot_id, CASE WHEN l.ref_table='${INTAKE_REF}' THEN l.ref_id END) ${LOT_JOINS}
+         LEFT JOIN batches b ON l.ref_table='batches' AND b.id = l.ref_id
+         LEFT JOIN sales sa ON l.ref_table='${SALE_REF}' AND sa.id = l.ref_id
+         LEFT JOIN master_items sc ON sc.id = sa.customer_id
+        ORDER BY l.entry_date DESC, l.id DESC`,
+      [key, from || null, to || null, afterDay, afterRow, limit == null ? 1000 : limit + 1],
     );
+    const rows = r.rows.map((x) => ({ ...x, source: sourceOf(x) }));
+    // a later page: only its rows (the item, opening and closing came with the first page)
+    if (limit != null && afterDay != null) return { ...pageOf(rows, limit, (x: any) => `${x.entry_date}_${x.id}`, null), item: null };
     const t = await pool.query(
       `SELECT COALESCE(SUM(qty_delta) FILTER (WHERE $2::date IS NOT NULL AND entry_date < $2), 0) AS opening,
               COALESCE(SUM(qty_delta) FILTER (WHERE entry_date <= COALESCE($3::date, ${TODAY_INDIA})), 0) AS closing,
-              COALESCE(SUM(qty_delta) FILTER (WHERE entry_date > ${TODAY_INDIA}), 0) AS later
+              COALESCE(SUM(qty_delta) FILTER (WHERE entry_date > ${TODAY_INDIA}), 0) AS later,
+              count(*) FILTER (WHERE ($2::date IS NULL OR entry_date >= $2) AND ($3::date IS NULL OR entry_date <= $3)) AS listed
          FROM stock_ledger WHERE item_key=$1`,
       [key, from || null, to || null],
     );
@@ -147,7 +160,7 @@ export function stockRoutes(app: FastifyInstance) {
       opening: Number(t.rows[0].opening), // balance before `from` (0 when there is no from date)
       closing: Number(t.rows[0].closing), // balance at the end of `to` (today's balance when there is no to date)
       later: Number(t.rows[0].later),     // rows dated after today, not in today's balance
-      rows: r.rows.map((x) => ({ ...x, source: sourceOf(x) })),
+      ...(limit == null ? { rows } : pageOf(rows, limit, (x: any) => `${x.entry_date}_${x.id}`, Number(t.rows[0].listed))),
     };
   });
 
