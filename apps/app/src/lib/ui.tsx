@@ -429,6 +429,18 @@ export function Collapsible({ title, summary, initiallyOpen = false, forceOpen, 
   );
 }
 
+/** One change: "Quantity   15 L → 10 L" (the old value muted and struck through, the new one bold). Approval cards, Activity. */
+export function ChangeRow({ label, was, now }: { label: string; was?: string; now?: string }) {
+  return (
+    <View style={styles.changeRow}>
+      <Txt muted size={font.sm} style={styles.changeLabel}>{titleCase(label)}</Txt>
+      {was !== undefined ? <Txt muted style={styles.changeOld}>{was}</Txt> : null}
+      {was !== undefined && now !== undefined ? <Txt muted>→</Txt> : null}
+      {now !== undefined ? <Txt bold>{now}</Txt> : null}
+    </View>
+  );
+}
+
 /** How much of something there is, as a coloured pill: green = enough, yellow = short, red = none. */
 export interface StockLevel { tone: Tone; label: string; detail?: string }
 

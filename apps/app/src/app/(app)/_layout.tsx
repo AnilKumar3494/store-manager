@@ -23,13 +23,14 @@ export const NAV: NavItem[] = [
   { href: '/stock', label: 'Stock', tab: true },
   { href: '/dashboard', label: 'Dashboard' },
   { href: '/approvals', label: 'Approvals', admin: true }, // changes to finalised sales, waiting for an admin (2026-12-10)
+  { href: '/activity', label: 'Activity', admin: true }, // who did what, from the audit log (dev-activity-log, 2026-12-24)
   { href: '/masters', label: 'Master Data' },
   { href: '/users', label: 'Users', admin: true }, // logins (dev-logins, 2026-12-24)
 ];
 /** The menu a role sees. */
 export const navFor = (admin: boolean) => NAV.filter((n) => admin || !n.admin);
 /** Screens a manager cannot open (typed into the address bar): they go back to Production. */
-const ADMIN_PATHS = ['/approvals', '/users'];
+const ADMIN_PATHS = ['/approvals', '/users', '/activity'];
 // Dashboard, Sales, Daily closing and Audit log were "Coming soon" placeholders, taken out on 2026-11-18 until they are built.
 
 /** An admin's menu says how many changes wait for approval: "Approvals (2)" (same query as the Approvals screen). */

@@ -401,3 +401,18 @@ export const roleLabel = (r: string | null | undefined) => ROLES.find((x) => x.v
 /** Master data only an admin may change: these lists, these keys in an item's data, and active / inactive. */
 export const ADMIN_KINDS = ['business', 'discount', 'gst'];
 export const ADMIN_KEYS = ['price', 'gst_pct'];
+
+/**
+ * The Activity screen's chips (dev-activity-log): which audit_log entities belong to each screen, the old names of
+ * renamed ones and the photos of an entry included. GET /activity?entity= takes these lists.
+ */
+export const ACTIVITY_SCREENS: { value: string; label: string; entities: string[] }[] = [
+  { value: 'production', label: 'Production', entities: ['batches', 'batch_files'] },
+  { value: 'intake', label: 'Intake', entities: ['intake', 'inward', 'intake_files'] },
+  { value: 'sales', label: 'Sales', entities: ['sales', 'dispatches'] },
+  { value: 'stock', label: 'Stock', entities: ['stock_ledger'] },
+  { value: 'masters', label: 'Master Data', entities: ['master_items'] },
+  { value: 'payments', label: 'Payments', entities: ['sale_payments'] },
+  { value: 'approvals', label: 'Approvals', entities: ['change_requests'] },
+  { value: 'users', label: 'Users', entities: ['users'] },
+];

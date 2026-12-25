@@ -9,7 +9,7 @@ import { BadFieldContext, ChipField, FormFields, useMasters, type FieldDef } fro
 import { colors, font, styles } from './theme';
 import { NewPayments, SalePayments, type PayRow } from './salePayments';
 import { BatchField, batchHint, firstBatch, planSale, stockBefore } from './fgLots';
-import { Badge, Btn, Collapsible, Input, Stat, Txt, fmt, money, stockLevel, titleCase, withLink } from './ui';
+import { Badge, Btn, ChangeRow, Collapsible, Input, Stat, Txt, fmt, money, stockLevel, withLink } from './ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 
@@ -395,18 +395,6 @@ const alike = (a: any, b: any) => {
   if (!Number.isNaN(na) && !Number.isNaN(nb)) return na === nb;
   return String(a) === String(b);
 };
-
-/** One change: "Quantity   15 L → 10 L" (the old value muted and struck through, the new one bold). */
-function ChangeRow({ label, was, now }: { label: string; was?: string; now?: string }) {
-  return (
-    <View style={styles.changeRow}>
-      <Txt muted size={font.sm} style={styles.changeLabel}>{titleCase(label)}</Txt>
-      {was !== undefined ? <Txt muted style={styles.changeOld}>{was}</Txt> : null}
-      {was !== undefined && now !== undefined ? <Txt muted>→</Txt> : null}
-      {now !== undefined ? <Txt bold>{now}</Txt> : null}
-    </View>
-  );
-}
 
 /**
  * What a change sent for review would do to a sale. Only what changes is shown:

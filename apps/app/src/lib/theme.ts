@@ -217,6 +217,10 @@ export const styles = StyleSheet.create({
   changeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: rem(space.sm), rowGap: rem(space.xs) },
   changeLabel: { minWidth: rem(size.changeLabel) },
   changeOld: { textDecorationLine: 'line-through' },
+  // the activity log (dev-activity-log): what was done (verb + linked name, kind and summary) and one entry in a History section
+  activityWhat: { gap: rem(space.xs) },
+  activityEntry: { gap: rem(space.xs), paddingVertical: rem(space.sm), borderTopWidth: 1, borderColor: colors.border },
+  activityFilters: { gap: rem(space.sm) },
   // one change request on the Approvals screen
   reviewCard: { gap: rem(space.md) },
   // the reason, shown as a quote

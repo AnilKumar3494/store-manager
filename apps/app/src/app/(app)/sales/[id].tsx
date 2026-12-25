@@ -12,6 +12,7 @@ import { ChangeSummary, SalesForm, newLine, saleBody, saleLines, saleValues, typ
 import { SaleTrace } from '@/lib/fgLots';
 import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, DataList, GoTo, Input, Screen, Txt, dateTime, errText, fmt, money, statusTone, type Col, savedBy } from '@/lib/ui';
+import { History } from '@/lib/activity';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 /** "13 Nov 2026" from YYYY-MM-DD. */
@@ -200,6 +201,8 @@ export default function SaleDetail() {
           <DataList rows={reviews.rows} cols={reviewCols} />
         </>
       ) : null}
+
+      <History entity="sales" id={id} root="sales" />
     </Screen>
   );
 }

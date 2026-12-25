@@ -9,6 +9,7 @@ import { DraftBanner, DraftLinks, useDraft } from '@/lib/drafts';
 import { FormFields, nameWarning, useMasters, useValues, type FieldDef } from '@/lib/form';
 import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, Chips, DataList, Input, Screen, Txt, errText, fmt, money, titleCase, type Col } from '@/lib/ui';
+import { History } from '@/lib/activity';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 const minStock: FieldDef = { key: 'min_stock', label: 'Minimum stock level', type: 'number', hint: 'Used later for low-stock alerts' };
@@ -350,6 +351,7 @@ export default function Masters() {
             <Btn label="Save" loading={save.isPending} onPress={() => { setError(''); save.mutate(); }} />
             <Btn label="Cancel" kind="ghost" onPress={draft.discard} />
           </View>
+          {editing.id ? <History entity="master_items" id={editing.id} root="masters" inCard /> : null}
         </Card>
       ) : null}
 

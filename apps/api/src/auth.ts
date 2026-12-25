@@ -43,6 +43,7 @@ export const isAdmin = (req: FastifyRequest) => req.user?.role === 'admin';
 /** Routes only an admin may use (anything else is open to every signed-in user). */
 function adminOnly(method: string, path: string, query: any) {
   if (path.startsWith('/users')) return true;
+  if (path.startsWith('/activity')) return true; // the activity log (dev-activity-log)
   if (path === '/reviews' && method === 'GET' && !isBlank(query?.entity_id)) return false; // a sale's own requests
   if (path.startsWith('/reviews')) return true;
   if (path.startsWith('/reports/sales') || path === '/dashboard/sales' || path === '/reports/products') return true;

@@ -13,6 +13,7 @@ import { reviewRoutes } from './reviews.js';
 import { salesReportRoutes } from './salesReports.js';
 import { traceRoutes } from './trace.js';
 import { authRoutes } from './auth.js';
+import { activityRoutes } from './activity.js';
 import { InsufficientStock } from './ledger.js';
 
 // trustProxy: the hosts (Render) put the visitor's address in X-Forwarded-For; used for the sign-in records
@@ -41,6 +42,7 @@ app.setErrorHandler((err: any, _req, reply) => {
 });
 
 authRoutes(app); // first: every route below needs a signed-in user
+activityRoutes(app); // admins only: who did what, read from audit_log
 masterRoutes(app);
 intakeRoutes(app);
 stockRoutes(app);

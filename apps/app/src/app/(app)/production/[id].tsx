@@ -11,6 +11,7 @@ import { ProductionForm, batchBody, productionValues } from '@/lib/productionFor
 import { BatchTrace, QualityBadge } from '@/lib/fgLots';
 import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, BatchStatus, Btn, Card, DataList, KV, Screen, Txt, dateTime, errText, fmt, money, withLink, type Col, savedBy } from '@/lib/ui';
+import { History } from '@/lib/activity';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 
@@ -144,6 +145,8 @@ export default function ProductionDetail() {
         </Txt>
       </Card>
       <DataList rows={ledger} cols={ledgerCols} empty="No stock posted. A batch moves stock once it has a material with an input quantity, or a product with an output." />
+
+      <History entity="batches" id={id} root="production" />
     </Screen>
   );
 }

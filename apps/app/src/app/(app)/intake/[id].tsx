@@ -11,6 +11,7 @@ import { IntakeForm, intakeValues } from '@/lib/intakeForm';
 import { LotTrace } from '@/lib/fgLots';
 import { colors, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, DataList, Screen, Txt, dateStr, dateTime, errText, fmt, statusTone, type Col, savedBy } from '@/lib/ui';
+import { History } from '@/lib/activity';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
 
@@ -104,6 +105,8 @@ export default function IntakeDetail() {
       )}
 
       <LotTrace id={id} />
+
+      <History entity="intake" id={id} root="intake" />
     </Screen>
   );
 }
