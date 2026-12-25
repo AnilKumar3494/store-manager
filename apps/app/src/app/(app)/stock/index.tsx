@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { ExportActions } from '@/lib/exports';
 import { api } from '@/lib/api';
 import { DraftLinks } from '@/lib/drafts';
 import { colors, font, styles } from '@/lib/theme';
@@ -167,6 +168,7 @@ export default function Stock() {
       actions={<Btn label="Damage / adjustment" onPress={() => router.navigate('/stock/adjust' as any)} />}>
       <DraftLinks prefixes={['adjust:']} />
       <Chips options={FILTERS} value={filter} onChange={setFilter} />
+      <ExportActions name="stock" params={{ group: filter }} extra={{ name: 'stock-lots', label: 'Export Lots and Batches CSV' }} />
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       <DataList rows={error ? [] : rows} cols={cols}
         onPress={(r) => setOpen(open === r.item_key ? '' : r.item_key)}

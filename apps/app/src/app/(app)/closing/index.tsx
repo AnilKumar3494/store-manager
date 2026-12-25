@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { MoreRows, usePaged } from '@/lib/paging';
+import { ExportActions } from '@/lib/exports';
 import { DateRange } from '@/lib/form';
 import { font } from '@/lib/theme';
 import { ClosingBadges, DiffText, whenText } from '@/lib/closing';
@@ -45,6 +46,7 @@ export default function ClosingList() {
     <Screen title="Daily Closing" subtitle="Each day's sales, money, production and stock in one place. An admin counts the cash and closes the day."
       actions={<Btn label="Today" onPress={() => router.navigate(`/closing/${today()}` as any)} />}>
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
+      <ExportActions name="closing" params={{ from, to }} print />
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       <DataList rows={error ? [] : rows} cols={cols} onPress={(r) => router.navigate(`/closing/${r.day}` as any)} empty="No days in these dates." />
       {!error && rows ? <MoreRows shown={rows.length} total={list.total} more={list.more} loading={list.loading} onMore={list.loadMore} /> : null}

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { BATCH_STATUSES, qualityHeld, yieldPct } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { MoreRows, usePaged } from '@/lib/paging';
+import { ExportActions } from '@/lib/exports';
 import { DraftLinks } from '@/lib/drafts';
 import { DateRange } from '@/lib/form';
 import { duration } from '@/lib/productionForm';
@@ -86,6 +87,7 @@ export default function ProductionList() {
       <DraftLinks prefixes={['batch:']} />
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
       <Chips options={chips} value={status} onChange={pick} />
+      <ExportActions name="production" params={{ from, to, status }} />
       {status === 'open' ? <Txt muted>Open batches of every day are shown, whatever the dates above.</Txt> : null}
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       <DataList rows={error ? [] : data} cols={cols} onPress={(r) => router.navigate(`/production/${r.id}` as any)} empty={name || days ? `No ${name ? `${name} ` : ''}batches${days}.` : 'No production batches yet.'} />

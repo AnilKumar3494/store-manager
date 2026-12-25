@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { INTAKE_REF, MOVE_LABELS, SALE_REF } from '@oilstore/shared';
 import { MoreRows, usePaged } from '@/lib/paging';
+import { ExportActions } from '@/lib/exports';
 import { DateRange } from '@/lib/form';
 import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, DataList, KV, Screen, Txt, dateStr, dateTime, errText, fmt, type Col } from '@/lib/ui';
@@ -49,6 +50,7 @@ export default function StockLedger() {
     <Screen title={item?.name ?? 'Stock history'} actions={actions}
       subtitle={item ? `Closing stock now: ${fmt(item.balance, 3)} ${unit}` : undefined}>
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
+      <ExportActions name="stock-history" params={{ item_key: key, from, to }} print />
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       {data ? (
         <Card>

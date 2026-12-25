@@ -16,12 +16,13 @@ import { authRoutes } from './auth.js';
 import { activityRoutes } from './activity.js';
 import { closingRoutes } from './closing.js';
 import { notificationRoutes } from './notifications.js';
+import { exportRoutes } from './exports.js';
 import { InsufficientStock } from './ledger.js';
 
 // trustProxy: the hosts (Render) put the visitor's address in X-Forwarded-For; used for the sign-in records
 const app = Fastify({ logger: true, trustProxy: true });
 // Browsers only allow GET/HEAD/POST across origins unless the others are listed here
-await app.register(cors, { origin: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] });
+await app.register(cors, { origin: true, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'], exposedHeaders: ['content-disposition'] });
 
 app.get('/health', async () => {
   let db = false;
@@ -57,5 +58,6 @@ salesReportRoutes(app);
 traceRoutes(app);
 closingRoutes(app); // daily closing (dev-daily-closing)
 notificationRoutes(app); // admin notifications, intake review requests (dev-notifications)
+exportRoutes(app); // CSV exports and printable pages of lists and reports (dev-exports)
 
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });

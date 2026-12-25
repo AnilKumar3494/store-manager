@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { intakeNet, measuredZero } from '@oilstore/shared';
 import { DraftLinks } from '@/lib/drafts';
 import { MoreRows, usePaged } from '@/lib/paging';
+import { ExportActions } from '@/lib/exports';
 import { DateRange } from '@/lib/form';
 import { font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, DataList, Screen, Txt, dateStr, dateTime, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
@@ -56,6 +57,7 @@ export default function IntakeList() {
       actions={<Btn label="+ New entry" onPress={() => router.navigate('/intake/new' as any)} />}>
       <DraftLinks prefixes={['intake:']} />
       <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
+      <ExportActions name="intake" params={{ from, to }} />
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       {notice ? <Banner tone="info">{notice}</Banner> : null}
       <DataList rows={error ? [] : data} cols={cols} onPress={(r) => router.navigate(`/intake/${r.id}` as any)} empty="No intake entries yet." />

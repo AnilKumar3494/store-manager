@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { ActivityChanges, ActivityWhat, atText, whoText, type ActivityRow } from '@/lib/activity';
 import { DateRange, SelectField } from '@/lib/form';
 import { MoreRows, usePaged } from '@/lib/paging';
+import { ExportActions } from '@/lib/exports';
 import { colors, styles } from '@/lib/theme';
 import { Banner, Chips, DataList, Screen, Txt, errText, type Col } from '@/lib/ui';
 
@@ -45,6 +46,7 @@ export default function Activity() {
         <DateRange from={from} to={to} onChange={(a, b) => { setFrom(a); setTo(b); }} />
         <Chips options={SCREENS} value={screen} onChange={setScreen} />
       </View>
+      <ExportActions name="activity" params={{ user_id: person, entity: entities.join(','), from, to }} />
       {list.error ? <Banner tone="bad">{errText(list.error)}</Banner> : null}
       {list.total != null ? <Txt muted>{`${list.total} entr${list.total === 1 ? 'y' : 'ies'}${filtered ? ' match' : ''}`}</Txt> : null}
       <DataList rows={list.rows} cols={cols}

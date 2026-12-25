@@ -6,6 +6,7 @@ import { PAYMENT_STATUSES, balanceDue } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { DraftLinks } from '@/lib/drafts';
 import { MoreRows, usePaged } from '@/lib/paging';
+import { ExportActions } from '@/lib/exports';
 import { DateRange, useMasters } from '@/lib/form';
 import { font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Chips, DataList, Screen, Stat, Txt, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
@@ -76,6 +77,8 @@ export default function SalesList() {
         </View>
       ) : null}
       <Chips options={chips} value={payment} onChange={setPayment} />
+      {/* every matching sale, not only the 50 shown (dev-exports) */}
+      <ExportActions name="sales" params={{ from, to, payment, customer_id: customer }} extra={{ name: 'sale-items', label: 'Export Items CSV' }} />
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       {t?.sales ? (
         <View style={styles.statRow}>

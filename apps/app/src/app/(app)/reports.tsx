@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { ExportActions } from '@/lib/exports';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useShowMore } from '@/lib/paging';
@@ -439,6 +440,7 @@ export default function Reports() {
       {tab === 'sales' ? <SalesReports from={from} to={to} /> : <>
       <Chips options={isAdmin ? VIEWS : VIEWS.filter((v) => v.value !== 'products')} value={view} onChange={setView} />
       <Txt muted size={font.sm}>{NOTE[view]}</Txt>
+      <ExportActions name={`report-${view}`} params={{ from, to }} print />
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       {data && !error ? <Totals view={view} t={data.totals} /> : null}
       {/* the rows belong to the view they were fetched for; while another view loads, show the spinner */}

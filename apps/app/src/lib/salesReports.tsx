@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import { ExportActions } from './exports';
 import { api } from './api';
 import { useShowMore } from './paging';
 import { colors, font, size, styles } from './theme';
@@ -350,6 +351,7 @@ export function SalesReports({ from, to }: { from: string; to: string }) {
       <Chips options={VIEWS} value={view} onChange={setView} />
       <Chips options={FINAL} value={final} onChange={setFinal} />
       <Txt muted size={font.sm}>{NOTE[view]}</Txt>
+      <ExportActions name={`sales-${view}`} params={{ from, to, final }} print />
       {error ? <Banner tone="bad">{errText(error)}</Banner> : null}
       {shown ? <Totals view={view} t={shown.totals} /> : null}
       {shown && view === 'payments' ? <PaymentGroups t={shown.totals} /> : null}
