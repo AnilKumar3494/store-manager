@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/lib/api';
 import { intakeNet, measuredZero } from '@oilstore/shared';
 import { DraftLinks } from '@/lib/drafts';
 import { MoreRows, usePaged } from '@/lib/paging';
 import { DateRange } from '@/lib/form';
 import { font, styles } from '@/lib/theme';
-import { Badge, Banner, Btn, DataList, Screen, Txt, dateStr, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
+import { Badge, Banner, Btn, DataList, Screen, Txt, dateStr, dateTime, errText, fmt, money, statusTone, type Col } from '@/lib/ui';
 
 export default function IntakeList() {
   const [from, setFrom] = useState('');
@@ -14,6 +16,13 @@ export default function IntakeList() {
   const [notice, setNotice] = useState('');
   const list = usePaged(['intake', 'list', from, to], `/intake?from=${from}&to=${to}`); // 50 at a time
   const { rows: data, error } = list;
+  const qc = useQueryClient();
+  // "Request review": the admins see it under Notifications (dev-notifications)
+  const ask = useMutation({
+    mutationFn: (r: any) => api(`/intake/${r.id}/review-request`, { body: {} }),
+    onSuccess: (_x, r) => { qc.invalidateQueries({ queryKey: ['intake'] }); setNotice(`Review of ${r.lot_name ?? r.lot_no ?? 'this entry'} requested. The admins will see it under Notifications.`); },
+    onError: (e) => setNotice(errText(e)),
+  });
 
   const cols: Col[] = [
     { key: 'purchase_date', label: 'Date', min: 5.5, render: (r) => <Txt>{dateStr(r.purchase_date)}</Txt> },
@@ -32,10 +41,10 @@ export default function IntakeList() {
     { key: 'posted', label: 'Stock', min: 8, render: (r) => (
       <View style={styles.badgeRow}>
       {r.posted ? <Badge label="In stock" tone="ok" />
-        // look only for now: later this sends a notification to the admin
-        : r.quality_status === 'Needs review' ? (
-          <Badge label="Request review" tone="info"
-            onPress={() => setNotice(`Review of ${r.lot_name ?? r.lot_no ?? 'this entry'}: notifications to the admin are coming later. Nothing was sent.`)} />)
+        // sends a review request to the admins; once sent it says so (who and when on the entry itself)
+        : r.quality_status === 'Needs review' ? (r.review_id
+          ? <Badge label="Review Requested" tone="ok" />
+          : <Badge label="Request Review" tone="info" onPress={() => ask.mutate(r)} />)
         : <Badge label="Not in stock" />}
       {/* measured weight typed as 0 with a supplier weight: 0 kg went into stock, often meant as "not weighed yet" */}
       {measuredZero(r) ? <Badge label="Measured 0 kg" tone="warn" /> : null}

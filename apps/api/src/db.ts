@@ -8,7 +8,7 @@ const currentId = () => current.getStore()?.user?.id;
 /** Who made a row, per table: filled in by insertRow / updateRow when the row does not say. */
 const BY_ON_INSERT: Record<string, string> = {
   intake: 'created_by', batches: 'created_by', sales: 'created_by', intake_files: 'created_by', batch_files: 'created_by',
-  sale_payments: 'created_by', change_requests: 'requested_by', day_closings: 'created_by',
+  sale_payments: 'created_by', change_requests: 'requested_by', day_closings: 'created_by', review_requests: 'created_by',
 };
 function stamp(table: string, row: Record<string, any>, insert: boolean) {
   const id = currentId();

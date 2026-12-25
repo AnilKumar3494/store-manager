@@ -319,6 +319,16 @@ export const styles = StyleSheet.create({
   sidebarSub: { marginBottom: rem(space.lg) },
   sidebarItem: { paddingVertical: rem(0.625), paddingHorizontal: rem(space.md), borderRadius: rem(radius.sm) },
   sidebarItemActive: { backgroundColor: colors.sidebarActive },
+  // the admin's notification bell under "Store Admin" (dev-notifications): label and count pill
+  bell: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: rem(space.sm),
+    paddingVertical: rem(space.sm), paddingHorizontal: rem(space.md), borderRadius: rem(radius.sm), marginBottom: rem(space.md),
+    borderWidth: 1, borderColor: colors.sidebarMuted },
+  bellCount: { minWidth: rem(1.5), paddingHorizontal: rem(space.xs), paddingVertical: rem(0.125), borderRadius: rem(radius.pill),
+    backgroundColor: colors.warnSoft, alignItems: 'center' },
+  // one notification card: title and detail at the left, the time and buttons under them
+  noteCard: { gap: rem(space.sm) },
+  noteHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: rem(space.sm) },
+  noteText: { flex: 1, minWidth: 0, gap: rem(space.xs) },
   shellPhone: { flex: 1, backgroundColor: colors.bg },
   tabBar: { flexDirection: 'row', backgroundColor: colors.white, borderTopWidth: 1, borderColor: colors.border },
   tab: {

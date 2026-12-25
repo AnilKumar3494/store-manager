@@ -23,10 +23,20 @@ export const LOT_JOINS = `
     LEFT JOIN master_items lm ON lm.id=i.material_id
     LEFT JOIN master_items ls ON ls.id=i.supplier_id`;
 
+/**
+ * The latest "Request review" of an entry (dev-notifications, db/014): review_id, review_asked_at, review_asked_by,
+ * review_note (null when nobody asked). For any query that has intake as i.
+ */
+export const REVIEW_ASKED = `
+    LEFT JOIN LATERAL (SELECT rr.id AS review_id, rr.created_at AS review_asked_at, rr.note AS review_note,
+                              (SELECT COALESCE(u.name, u.username) FROM users u WHERE u.id = rr.created_by) AS review_asked_by
+                         FROM review_requests rr WHERE rr.intake_id = i.id ORDER BY rr.id DESC LIMIT 1) rq ON true`;
+
 const SELECT = `
-  SELECT i.*, lm.name AS material_name, ls.name AS supplier_name, l.name AS location_name, ${LOT_NAME} AS lot_name
+  SELECT i.*, lm.name AS material_name, ls.name AS supplier_name, l.name AS location_name, ${LOT_NAME} AS lot_name,
+         rq.review_id, rq.review_asked_at, rq.review_asked_by, rq.review_note
     FROM intake i ${LOT_JOINS}
-    LEFT JOIN master_items l ON l.id=i.location_id`;
+    LEFT JOIN master_items l ON l.id=i.location_id ${REVIEW_ASKED}`;
 
 // The day an entry belongs to in the date filter: its purchase date, else the day it was entered
 const DAY = `COALESCE(i.purchase_date, (i.created_at AT TIME ZONE 'Asia/Kolkata')::date)`;

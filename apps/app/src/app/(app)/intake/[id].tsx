@@ -10,7 +10,7 @@ import { BadFieldContext, useBadField, useValues } from '@/lib/form';
 import { IntakeForm, intakeValues } from '@/lib/intakeForm';
 import { LotTrace } from '@/lib/fgLots';
 import { colors, styles } from '@/lib/theme';
-import { Badge, Banner, Btn, Card, DataList, Screen, Txt, dateStr, dateTime, errText, fmt, statusTone, type Col, savedBy } from '@/lib/ui';
+import { Badge, Banner, Btn, Card, DataList, Input, Screen, Txt, dateStr, dateTime, errText, fmt, statusTone, type Col, savedBy } from '@/lib/ui';
 import { History } from '@/lib/activity';
 
 const signed = (n: number) => (n > 0 ? '+' : '') + fmt(n, 3);
@@ -46,6 +46,13 @@ export default function IntakeDetail() {
     mutationFn: (override: boolean) => api(`/intake/${id}`, { method: 'PUT', body: { ...v, override } }),
     onSuccess: () => { draft.clear(); qc.invalidateQueries({ queryKey: ['intake'] }); setSaved(true); },
     onError: (e: any) => { if (e?.data?.code === 'INSUFFICIENT_STOCK') setShort(errText(e)); else { setError(errText(e)); bad.show(e); } },
+  });
+  // "Request review": the admins see it under Notifications (dev-notifications); asking again adds a new request
+  const [reviewNote, setReviewNote] = useState('');
+  const ask = useMutation({
+    mutationFn: () => api(`/intake/${id}/review-request`, { body: { note: reviewNote } }),
+    onSuccess: () => { setReviewNote(''); qc.invalidateQueries({ queryKey: ['intake'] }); setNotice('Review requested. The admins will see it under Notifications.'); },
+    onError: (e) => setNotice(errText(e)),
   });
   const submit = (override: boolean) => { setError(''); bad.clear(); setShort(''); setSaved(false); setNotice(''); save.mutate(override); };
 
@@ -94,11 +101,22 @@ export default function IntakeDetail() {
       ) : (
         <Banner tone="warn">
           <Txt bold color={colors.warn}>No stock posted. An entry adds stock once its quality status is Accepted.</Txt>
-          {/* look only for now: later this sends a notification to the admin */}
+          {/* ask the admins to review it (dev-notifications): who asked last and when, an optional note */}
           {data.quality_status === 'Needs review' ? (
-            <View style={styles.screenActions}>
-              <Btn small label="Request review" onPress={() => setNotice('Notifications to the admin are coming later. Nothing was sent.')} />
-            </View>
+            <>
+              {data.review_id ? (
+                <Txt color={colors.warn}>
+                  Review requested{data.review_asked_by ? ` by ${data.review_asked_by}` : ''} · {dateTime(data.review_asked_at)}
+                  {data.review_note ? ` · “${data.review_note}”` : ''}
+                </Txt>
+              ) : null}
+              <View style={styles.formGrid}>
+                <Input label="Note for the Admin" value={reviewNote} onChangeText={setReviewNote} placeholder="What should they look at? (optional)" />
+              </View>
+              <View style={styles.screenActions}>
+                <Btn small label={data.review_id ? 'Request Review Again' : 'Request Review'} loading={ask.isPending} onPress={() => ask.mutate()} />
+              </View>
+            </>
           ) : null}
           {notice ? <Txt color={colors.warn}>{notice}</Txt> : null}
         </Banner>

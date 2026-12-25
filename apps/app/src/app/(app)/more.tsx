@@ -6,12 +6,20 @@ import { useAuth } from '@/lib/auth';
 import { styles } from '@/lib/theme';
 import { Btn, Card, Screen, Txt } from '@/lib/ui';
 import { navFor, useNavLabel } from './_layout';
+import { useNotificationCount } from '@/lib/notifications';
 
 export default function More() {
   const { user, isAdmin, signOut } = useAuth();
   const labelOf = useNavLabel();
+  const waiting = useNotificationCount();
   return (
     <Screen title="More">
+      {/* admins: notifications first (dev-notifications) */}
+      {isAdmin ? (
+        <Pressable onPress={() => router.navigate('/notifications' as any)}>
+          <Card><Txt bold>🔔 Notifications{waiting ? ` (${waiting})` : ''}</Txt></Card>
+        </Pressable>
+      ) : null}
       {navFor(isAdmin).filter((n) => !n.tab).map((n) => (
         <Pressable key={n.href} onPress={() => router.navigate(n.href as any)}>
           <Card><Txt bold>{labelOf(n)}</Txt></Card>

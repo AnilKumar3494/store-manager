@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, font, styles } from '@/lib/theme';
 import { Txt, useTablet, useWide } from '@/lib/ui';
+import { NotificationBell, useNotificationCount } from '@/lib/notifications';
 
 // short: the label on the phone tab bar; admin: shown to admins only (the server refuses the rest anyway)
 interface NavItem { href: string; label: string; tab?: boolean; short?: string; admin?: boolean }
@@ -31,7 +32,7 @@ export const NAV: NavItem[] = [
 /** The menu a role sees. */
 export const navFor = (admin: boolean) => NAV.filter((n) => admin || !n.admin);
 /** Screens a manager cannot open (typed into the address bar): they go back to Production. */
-const ADMIN_PATHS = ['/approvals', '/users', '/activity'];
+const ADMIN_PATHS = ['/approvals', '/users', '/activity', '/notifications'];
 // Dashboard, Sales, Daily closing and Audit log were "Coming soon" placeholders, taken out on 2026-11-18 until they are built.
 
 /** An admin's menu says how many changes wait for approval: "Approvals (2)" (same query as the Approvals screen). */
@@ -50,6 +51,7 @@ export default function AppShell() {
   const tablet = useTablet();
   const { user, loading, isAdmin, signOut } = useAuth();
   const labelOf = useNavLabel();
+  const waiting = useNotificationCount(); // admins: shown on the phone's More tab
   if (loading) return <View style={styles.loginPage}><ActivityIndicator color={colors.primary} /></View>;
   if (!user) return <Redirect href="/login" />;
   if (!isAdmin && ADMIN_PATHS.some((p) => isActive(path, p))) return <Redirect href="/production" />;
@@ -61,6 +63,8 @@ export default function AppShell() {
         <View style={[styles.sidebar, tablet && styles.sidebarSlim]}>
           <Txt size={font.lg} bold color={colors.white}>Oil Store</Txt>
           <Txt size={font.xs} color={colors.sidebarMuted} style={styles.sidebarSub}>Store Admin</Txt>
+          {/* admins: the notification bell with its waiting count (dev-notifications) */}
+          <NotificationBell active={isActive(path, '/notifications')} />
           {nav.map((n) => (
             <Pressable key={n.href} onPress={() => router.navigate(n.href as any)}
               style={[styles.sidebarItem, isActive(path, n.href) && styles.sidebarItemActive]}>
@@ -95,7 +99,9 @@ export default function AppShell() {
           return (
             <Pressable key={t.href} onPress={() => router.navigate(t.href as any)}
               style={[styles.tab, active && styles.tabActive]}>
-              <Txt size={font.xs} bold={active} color={active ? colors.primary : colors.muted}>{t.short ?? t.label}</Txt>
+              <Txt size={font.xs} bold={active} color={active ? colors.primary : colors.muted}>
+                {t.href === '/more' && waiting ? `More (${waiting})` : t.short ?? t.label}
+              </Txt>
             </Pressable>
           );
         })}

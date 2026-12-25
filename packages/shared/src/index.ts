@@ -406,9 +406,19 @@ export const ADMIN_KEYS = ['price', 'gst_pct'];
  * The Activity screen's chips (dev-activity-log): which audit_log entities belong to each screen, the old names of
  * renamed ones and the photos of an entry included. GET /activity?entity= takes these lists.
  */
+/** Admin notification kinds (dev-notifications), in the order of the chips. */
+export const NOTIFICATION_KINDS: { value: string; label: string }[] = [
+  { value: 'review', label: 'Review Requests' },
+  { value: 'change', label: 'Changes Waiting' },
+  { value: 'override', label: 'Below Zero' },
+  { value: 'low', label: 'Low Stock' },
+  { value: 'owed', label: 'Not Paid' },
+  { value: 'unclosed', label: 'Days Not Closed' },
+];
+
 export const ACTIVITY_SCREENS: { value: string; label: string; entities: string[] }[] = [
   { value: 'production', label: 'Production', entities: ['batches', 'batch_files'] },
-  { value: 'intake', label: 'Intake', entities: ['intake', 'inward', 'intake_files'] },
+  { value: 'intake', label: 'Intake', entities: ['intake', 'inward', 'intake_files', 'review_requests'] },
   { value: 'sales', label: 'Sales', entities: ['sales', 'dispatches'] },
   { value: 'stock', label: 'Stock', entities: ['stock_ledger'] },
   { value: 'masters', label: 'Master Data', entities: ['master_items'] },

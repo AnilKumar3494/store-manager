@@ -229,7 +229,7 @@ const VERBS: Record<string, string> = {
   'remove payment': 'removed a payment from', 'request change': 'asked for a change to', approve: 'approved a change to',
   reject: 'rejected a change to', upload: 'added a photo to', archive: 'removed a photo from', 'change password': 'changed their password',
   'reset password': 'reset the password of', 'make active': 'made active', 'make inactive': 'made inactive',
-  close: 'closed', reopen: 'reopened',
+  close: 'closed', reopen: 'reopened', 'request review': 'asked for a review of',
 };
 /** The plain action: "update (approved change #2) (override)" -> base 'update', approved #2, override. */
 function parseAction(action: string) {
@@ -398,6 +398,15 @@ function describe(r: any, n: Names): Out {
       summary = [p.kind === 'moisture' ? 'Moisture photo' : p.kind === 'invoice' ? 'Invoice photo' : 'Photo', p.file_name ?? ''].filter(Boolean).join(' · ');
       break;
     }
+    case 'review_requests': { // dev-notifications: "Request review" on an intake entry
+      kind = 'Raw Material Intake';
+      const iid = v?.intake_id ?? o?.intake_id;
+      const l = n.lots.get(Number(iid));
+      name = iid ? (l ? (l.name ?? l.lot_no ?? `Intake #${iid}`) : `Intake #${iid}`) : `Review request #${id}`;
+      link = iid ? `/intake/${iid}` : null;
+      summary = blank(v?.note) ? 'No note' : `Note: ${v.note}`;
+      break;
+    }
     case 'day_closings': { // dev-daily-closing: old value = the day's closing before this one
       kind = 'Daily Closing';
       const day = v?.day ?? o?.day;
@@ -447,6 +456,7 @@ async function namesFor(rows: any[]): Promise<Names> {
   // lots: intake entries, photo owners, batches' lots, stock rows' lots
   const lotIds = ids([
     ...of(['intake', 'inward']).map((r) => r.entity_id),
+    ...of(['review_requests']).map((r) => r.new_value?.intake_id),
     ...[...photos].filter(([k]) => k.startsWith('intake_files')).map(([, v]) => v),
     ...of(['batches']).flatMap((r) => vals(r).flatMap((x: any) => [x.lot_id, ...(Array.isArray(x.extra_lots) ? x.extra_lots.map((e: any) => e?.lot_id) : [])])),
     ...of(['stock_ledger']).flatMap((r) => vals(r).map((x: any) => x.lot_id)),
@@ -511,7 +521,8 @@ export function activityRoutes(app: FastifyInstance) {
           OR (a.entity = 'change_requests' AND a.entity_id IN (SELECT id FROM change_requests WHERE entity = 'sales' AND entity_id = ${idp})))`);
       } else if (e === 'intake' || e === 'inward') {
         where.push(`((a.entity IN ('intake', 'inward') AND a.entity_id = ${idp})
-          OR (a.entity = 'intake_files' AND a.entity_id IN (SELECT id FROM intake_files WHERE intake_id = ${idp})))`);
+          OR (a.entity = 'intake_files' AND a.entity_id IN (SELECT id FROM intake_files WHERE intake_id = ${idp}))
+          OR (a.entity = 'review_requests' AND a.new_value->>'intake_id' = ${idp}::text))`);
       } else if (e === 'batches') {
         where.push(`((a.entity = 'batches' AND a.entity_id = ${idp})
           OR (a.entity = 'batch_files' AND a.entity_id IN (SELECT id FROM batch_files WHERE batch_id = ${idp})))`);

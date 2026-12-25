@@ -44,7 +44,8 @@ export const isAdmin = (req: FastifyRequest) => req.user?.role === 'admin';
 function adminOnly(method: string, path: string, query: any) {
   if (path.startsWith('/users')) return true;
   if (path.startsWith('/activity')) return true; // the activity log (dev-activity-log)
-  if (path.startsWith('/closing/') && method === 'POST') return true; // closing or reopening a day (dev-daily-closing)
+  if (path.startsWith('/closing/') && method === 'POST') return true;
+  if (path.startsWith('/notifications')) return true; // admin notifications (dev-notifications) // closing or reopening a day (dev-daily-closing)
   if (path === '/reviews' && method === 'GET' && !isBlank(query?.entity_id)) return false; // a sale's own requests
   if (path.startsWith('/reviews')) return true;
   if (path.startsWith('/reports/sales') || path === '/dashboard/sales' || path === '/reports/products') return true;

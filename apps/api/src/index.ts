@@ -15,6 +15,7 @@ import { traceRoutes } from './trace.js';
 import { authRoutes } from './auth.js';
 import { activityRoutes } from './activity.js';
 import { closingRoutes } from './closing.js';
+import { notificationRoutes } from './notifications.js';
 import { InsufficientStock } from './ledger.js';
 
 // trustProxy: the hosts (Render) put the visitor's address in X-Forwarded-For; used for the sign-in records
@@ -55,5 +56,6 @@ reviewRoutes(app);
 salesReportRoutes(app);
 traceRoutes(app);
 closingRoutes(app); // daily closing (dev-daily-closing)
+notificationRoutes(app); // admin notifications, intake review requests (dev-notifications)
 
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });
