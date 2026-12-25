@@ -19,6 +19,7 @@ export const NAV: NavItem[] = [
   { href: '/production', label: 'Production', tab: true },
   { href: '/intake', label: 'Raw Material Intake', short: 'Intake', tab: true },
   { href: '/sales', label: 'Sales', tab: true },
+  { href: '/closing', label: 'Daily Closing' }, // one day's figures, cash counted and closed by an admin (dev-daily-closing)
   { href: '/reports', label: 'Reports' },
   { href: '/stock', label: 'Stock', tab: true },
   { href: '/dashboard', label: 'Dashboard' },

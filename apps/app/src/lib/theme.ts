@@ -290,6 +290,8 @@ export const styles = StyleSheet.create({
   legendName: { flex: 1 },
   // report cards (Reports screen): a head line, small figure tiles, a share bar, badges that point things out
   reportCard: { flexGrow: 1, gap: rem(space.sm) },
+  // a section of the Daily Closing day page (dev-daily-closing): a card with its title, note, figures and folded lists
+  closingSection: { gap: rem(space.md) },
   reportCardPressed: { opacity: 0.85 },
   reportHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: rem(space.sm) },
   reportMeta: { flexDirection: 'row', flexWrap: 'wrap', columnGap: rem(space.xs) },

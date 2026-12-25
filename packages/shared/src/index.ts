@@ -415,4 +415,5 @@ export const ACTIVITY_SCREENS: { value: string; label: string; entities: string[
   { value: 'payments', label: 'Payments', entities: ['sale_payments'] },
   { value: 'approvals', label: 'Approvals', entities: ['change_requests'] },
   { value: 'users', label: 'Users', entities: ['users'] },
+  { value: 'closing', label: 'Closing', entities: ['day_closings'] }, // dev-daily-closing
 ];

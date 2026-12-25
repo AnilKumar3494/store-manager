@@ -14,6 +14,7 @@ import { salesReportRoutes } from './salesReports.js';
 import { traceRoutes } from './trace.js';
 import { authRoutes } from './auth.js';
 import { activityRoutes } from './activity.js';
+import { closingRoutes } from './closing.js';
 import { InsufficientStock } from './ledger.js';
 
 // trustProxy: the hosts (Render) put the visitor's address in X-Forwarded-For; used for the sign-in records
@@ -53,5 +54,6 @@ salesRoutes(app);
 reviewRoutes(app);
 salesReportRoutes(app);
 traceRoutes(app);
+closingRoutes(app); // daily closing (dev-daily-closing)
 
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });

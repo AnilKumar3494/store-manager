@@ -229,6 +229,7 @@ const VERBS: Record<string, string> = {
   'remove payment': 'removed a payment from', 'request change': 'asked for a change to', approve: 'approved a change to',
   reject: 'rejected a change to', upload: 'added a photo to', archive: 'removed a photo from', 'change password': 'changed their password',
   'reset password': 'reset the password of', 'make active': 'made active', 'make inactive': 'made inactive',
+  close: 'closed', reopen: 'reopened',
 };
 /** The plain action: "update (approved change #2) (override)" -> base 'update', approved #2, override. */
 function parseAction(action: string) {
@@ -395,6 +396,24 @@ function describe(r: any, n: Names): Out {
       } else name = intake ? 'An intake entry not saved' : 'A batch not saved';
       const p = v ?? o ?? {};
       summary = [p.kind === 'moisture' ? 'Moisture photo' : p.kind === 'invoice' ? 'Invoice photo' : 'Photo', p.file_name ?? ''].filter(Boolean).join(' · ');
+      break;
+    }
+    case 'day_closings': { // dev-daily-closing: old value = the day's closing before this one
+      kind = 'Daily Closing';
+      const day = v?.day ?? o?.day;
+      name = day ? dayText(day) : `Closing #${id}`;
+      link = day ? `/closing/${day}` : '/closing';
+      if (base === 'close') {
+        const d = Number(v?.difference);
+        summary = [blank(v?.cash_counted) ? 'No cash counted' : `Cash counted ${money(v.cash_counted)}`,
+          `expected ${money(v?.cash_expected ?? 0)}`,
+          blank(v?.difference) ? '' : d === 0 ? 'matches' : d < 0 ? `short by ${money(-d)}` : `over by ${money(d)}`,
+          blank(v?.note) ? '' : String(v.note)].filter(Boolean).join(' · ');
+        if (o?.action === 'close') {
+          verb = 'closed again';
+          changes = diff([['cash_counted', 'Cash Counted', R], ['note', 'Note']], o, v, n);
+        }
+      } else summary = blank(v?.note) ? null : String(v.note);
       break;
     }
     default:

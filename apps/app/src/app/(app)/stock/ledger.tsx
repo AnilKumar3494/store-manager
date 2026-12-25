@@ -28,10 +28,12 @@ const cols: Col[] = [
 ];
 
 export default function StockLedger() {
-  const { item_key } = useLocalSearchParams<{ item_key: string }>();
+  // ?from=&to= (e.g. from Daily Closing: one day) open the history on those dates
+  const { item_key, from: f0, to: t0 } = useLocalSearchParams<{ item_key: string; from?: string; to?: string }>();
   const key = item_key ?? '';
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const ymd = (v: any) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? String(v) : '');
+  const [from, setFrom] = useState(ymd(f0));
+  const [to, setTo] = useState(ymd(t0));
   // 50 rows at a time; the item, opening and closing come with the first page
   const list = usePaged(['stock', 'ledger', key, from, to], `/stock/ledger?item_key=${encodeURIComponent(key)}&from=${from}&to=${to}`);
   const { first: data, error } = list;
