@@ -469,7 +469,7 @@ export function ChangeSummary({ snapshot, changes }: { snapshot: any; changes: a
         const name = nameOf(products, b.product_id) || nameOf(products, a.product_id) || 'No product';
         items.push(
           <View key={i} style={styles.changeBox}>
-            <Txt bold>Item {i + 1} · {name}{!blank(b.packaging_size) ? <Txt muted> · {b.packaging_size} pack</Txt> : null}</Txt>
+            <Txt bold>{name}{!blank(b.packaging_size) ? <Txt muted> · {b.packaging_size} pack</Txt> : null}</Txt>
             {diff.map((p) => <ChangeRow key={p.key} label={p.label} was={p.text(a)} now={p.text(b)} />)}
           </View>,
         );
@@ -478,7 +478,6 @@ export function ChangeSummary({ snapshot, changes }: { snapshot: any; changes: a
         items.push(
           <View key={i} style={styles.changeBox}>
             <View style={styles.changeRow}>
-              <Txt bold>Item {i + 1}</Txt>
               <Badge label={a ? 'Removed' : 'Added'} tone={a ? 'bad' : 'ok'} />
             </View>
             <Txt muted={!!a} style={a ? styles.changeOld : undefined}>{describe(l)}</Txt>
@@ -517,41 +516,31 @@ export function ChangeSummary({ snapshot, changes }: { snapshot: any; changes: a
       : left > 0.005 ? `The customer has paid ${money(paid)}: ${money(left)} still to collect`
       : `The customer has paid ${money(paid)}: exactly the new total`;
   }
-  // one line saying the gist: the first few changes, then the bill
-  const gist: string[] = [];
-  if (Array.isArray(changes?.lines)) {
-    const was: any[] = snapshot?.lines ?? [], now: any[] = changes.lines;
-    for (let i = 0; i < Math.max(was.length, now.length) && gist.length < 2; i++) {
-      const a = was[i], b = now[i];
-      if (a && b) {
-        const diff = PARTS.filter((p) => !p.same(a, b));
-        if (!diff.length) continue;
-        const name = nameOf(products, b.product_id) || 'Item ' + (i + 1);
-        const p0 = diff[0];
-        gist.push(p0.key === 'product_id' ? `${p0.text(a)} → ${p0.text(b)}` : `${name} ${p0.key === 'qty' ? '' : p0.label.toLowerCase() + ' '}${p0.text(a)} → ${p0.text(b)}`.replace('  ', ' '));
-      } else gist.push(`${a ? 'Removes' : 'Adds'} ${nameOf(products, (a ?? b).product_id) || 'an item'}`);
-    }
-  }
-  if (!gist.length && head.length) gist.push(`${head[0].label} ${head[0].was} → ${head[0].now}`);
-  if (totalChanged) gist.push(delta < 0 ? `bill down ${money(-delta)}` : `bill up ${money(delta)}`);
-
+  const SECTION = (t: string) => <Txt muted size={font.xs} bold>{t.toUpperCase()}</Txt>;
   return (
     <View style={styles.changeList}>
-      {gist.length ? <Txt bold size={font.md}>{gist.join(' · ').replace(/^./, (c) => c.toUpperCase())}</Txt> : null}
-      {/* what it means for stock and for money, as plain sentences */}
-      {stockWords.map((w) => <Txt key={w} size={font.sm} color={colors.info}>• {w}</Txt>)}
-      {moneyWords ? <Txt size={font.sm} color={moneyWords.includes('give back') ? colors.warn : colors.muted}>• {moneyWords}</Txt> : null}
-      {head.length ? <View style={styles.changeBox}>{head.map((h) => <ChangeRow key={h.label} {...h} />)}</View> : null}
-      {items}
-      {totalChanged ? (
-        <View style={styles.changeRow}>
-          <Txt muted size={font.sm} style={styles.changeLabel}>Total</Txt>
-          <Txt muted style={styles.changeOld}>{money(snapshot?.total_value)}</Txt>
-          <Txt muted>→</Txt>
-          <Txt bold>{money(total)}</Txt>
+      <View style={styles.changeSection}>
+        {SECTION('Changes')}
+        {head.length ? <View style={styles.changeBox}>{head.map((h) => <ChangeRow key={h.label} {...h} />)}</View> : null}
+        {items}
+        {totalChanged ? (
+          <View style={styles.changeRow}>
+            <Txt bold size={font.sm} style={styles.changeLabel}>Total</Txt>
+            <Txt muted style={styles.changeOld}>{money(snapshot?.total_value)}</Txt>
+            <Txt muted>→</Txt>
+            <Txt bold>{money(total)}</Txt>
+          </View>
+        ) : null}
+      </View>
+      {stockWords.length || moneyWords || totalChanged || changes?.override ? (
+        <View style={styles.changeSection}>
+          {SECTION('What it does')}
+          {totalChanged ? <Txt size={font.sm}>• Bill goes {delta < 0 ? 'down' : 'up'} by <Txt bold size={font.sm}>{money(Math.abs(delta))}</Txt></Txt> : null}
+          {stockWords.map((w) => <Txt key={w} size={font.sm}>• {w}</Txt>)}
+          {moneyWords ? <Txt size={font.sm} color={moneyWords.includes('give back') ? colors.warn : undefined}>• {moneyWords}</Txt> : null}
+          {changes?.override ? <Txt size={font.sm} color={colors.warn}>• Stock may go below zero (Save anyway was chosen)</Txt> : null}
         </View>
       ) : null}
-      {changes?.override ? <Txt color={colors.warn}>Stock may go below zero (Save anyway was chosen).</Txt> : null}
     </View>
   );
 }

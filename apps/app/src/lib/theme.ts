@@ -212,12 +212,16 @@ export const styles = StyleSheet.create({
   productName: { gap: rem(space.xs) },
   // what a change sent for review would do (ChangeSummary): boxes per item, a "label: was → now" row per change
   changeList: { gap: rem(space.sm) },
-  changeBox: { borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.md), padding: rem(space.md), gap: rem(space.xs), backgroundColor: colors.rowAlt },
+  changeBox: { borderLeftWidth: 2, borderLeftColor: colors.border, paddingLeft: rem(space.md), gap: rem(space.xs) },
+  changeSection: { gap: rem(space.xs) },
   changeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: rem(space.sm), rowGap: rem(space.xs) },
   changeLabel: { minWidth: rem(size.changeLabel) },
   changeOld: { textDecorationLine: 'line-through' },
   // one change request on the Approvals screen
-  reviewCard: { gap: rem(space.sm) },
+  reviewCard: { gap: rem(space.md) },
+  // the reason, shown as a quote
+  reviewReason: { borderLeftWidth: 3, borderLeftColor: colors.warn, backgroundColor: colors.warnSoft, paddingVertical: rem(space.sm), paddingHorizontal: rem(space.md), borderRadius: rem(radius.sm) },
+  reviewActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: rem(space.sm) },
   // the title takes the room left and wraps inside it, so the status badge stays at the top right
   reviewHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: rem(space.sm) },
   reviewTitle: { flex: 1, minWidth: 0 },

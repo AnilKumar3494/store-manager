@@ -2,12 +2,11 @@
 // is. No logins yet, so anyone who opens this screen can decide (it becomes admin-only once logins exist).
 import React, { useState } from 'react';
 import { View } from 'react-native';
-import { router } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { REVIEW_STATUSES } from '@oilstore/shared';
 import { api } from '@/lib/api';
 import { ChangeSummary } from '@/lib/salesForm';
-import { colors, styles } from '@/lib/theme';
+import { colors, font, styles } from '@/lib/theme';
 import { Badge, Banner, Btn, Card, Chips, GoTo, Input, Screen, Txt, dateTime, errText, statusTone } from '@/lib/ui';
 
 const CHIPS = [{ value: 'pending', label: 'Waiting' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }, { value: 'all', label: 'All' }];
@@ -45,25 +44,35 @@ function Request({ r }: { r: any }) {
   const go = (how: 'approve' | 'reject', override = false) => { setError(''); setShort(''); decide.mutate({ how, override }); };
   const kind = KIND[r.entity];
   const label = REVIEW_STATUSES.find((s) => s.value === r.status)?.label ?? r.status;
+  const [noting, setNoting] = useState(false);
+  // record_name is "SI-0211 · Sai Stores": the customer leads, the invoice goes on the small line
+  const [invoice, ...rest] = String(r.record_name ?? `#${r.entity_id}`).split(' · ');
+  const who = rest.join(' · ') || invoice;
+  const meta = [`${kind?.label ?? r.entity} ${rest.length ? invoice : ''}`.trim(),
+    `sent${r.requested_by_name ? ` by ${r.requested_by_name}` : ''} ${dateTime(r.requested_at)}`].join(' · ');
   return (
     <Card style={styles.reviewCard}>
       <View style={styles.reviewHead}>
         <View style={styles.reviewTitle}>
-          <Txt bold>{kind?.label ?? r.entity} · {kind ? <GoTo href={kind.href(r.entity_id)}>{r.record_name ?? `#${r.entity_id}`}</GoTo> : `#${r.entity_id}`}</Txt>
-          <Txt muted>Sent {r.requested_by_name ? `by ${r.requested_by_name} · ` : ''}{dateTime(r.requested_at)}</Txt>
-          {r.decided_at ? <Txt muted>{label}{r.decided_by_name ? ` by ${r.decided_by_name}` : ''} · {dateTime(r.decided_at)}</Txt> : null}
+          <Txt bold size={font.md}>{kind ? <GoTo href={kind.href(r.entity_id)}>{who}</GoTo> : who}</Txt>
+          <Txt muted size={font.sm}>{meta}</Txt>
+          {r.decided_at ? <Txt muted size={font.sm}>{label}{r.decided_by_name ? ` by ${r.decided_by_name}` : ''} · {dateTime(r.decided_at)}</Txt> : null}
         </View>
         <Badge label={label} tone={statusTone(r.status)} />
       </View>
-      <Txt><Txt bold>Reason: </Txt>{r.reason ?? 'None given'}</Txt>
+      <View style={styles.reviewReason}>
+        <Txt>{r.reason ? `“${r.reason}”` : <Txt muted>No reason given</Txt>}</Txt>
+      </View>
       {r.entity === 'sales' ? <ChangeSummary snapshot={r.snapshot} changes={r.changes} /> : null}
-      {r.decision_note ? <Txt muted>Admin note: {r.decision_note}</Txt> : null}
+      {r.decision_note ? <Txt muted size={font.sm}>Admin note: {r.decision_note}</Txt> : null}
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {r.status === 'pending' ? (
         <>
-          <View style={styles.formGrid}>
-            <Input label="Note (optional)" value={note} onChangeText={setNote} placeholder="Why it was approved or rejected" />
-          </View>
+          {noting ? (
+            <View style={styles.formGrid}>
+              <Input label="Note (optional)" value={note} onChangeText={setNote} placeholder="Why it was approved or rejected" autoFocus />
+            </View>
+          ) : null}
           {short ? (
             <Banner tone="warn">
               <Txt bold color={colors.warn}>{short}. Approving this change would take stock below zero.</Txt>
@@ -73,10 +82,10 @@ function Request({ r }: { r: any }) {
               </View>
             </Banner>
           ) : (
-            <View style={styles.screenActions}>
+            <View style={styles.reviewActions}>
               <Btn label="Approve" loading={decide.isPending && decide.variables?.how === 'approve'} onPress={() => go('approve')} />
               <Btn label="Reject" kind="danger" loading={decide.isPending && decide.variables?.how === 'reject'} onPress={() => go('reject')} />
-              {kind ? <Btn label="Open sale" kind="ghost" onPress={() => router.push(kind.href(r.entity_id) as any)} /> : null}
+              {!noting ? <Btn small kind="ghost" label="Add Note" onPress={() => setNoting(true)} /> : null}
             </View>
           )}
         </>
