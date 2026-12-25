@@ -523,12 +523,10 @@ export function ChangeSummary({ snapshot, changes }: { snapshot: any; changes: a
         {SECTION('Changes')}
         {head.length ? <View style={styles.changeBox}>{head.map((h) => <ChangeRow key={h.label} {...h} />)}</View> : null}
         {items}
+        {/* the total in the same row style as an item's rows, so labels and values line up */}
         {totalChanged ? (
-          <View style={styles.changeRow}>
-            <Txt bold size={font.sm} style={styles.changeLabel}>Total</Txt>
-            <Txt muted style={styles.changeOld}>{money(snapshot?.total_value)}</Txt>
-            <Txt muted>→</Txt>
-            <Txt bold>{money(total)}</Txt>
+          <View style={styles.changeBox}>
+            <ChangeRow label="Total" was={money(snapshot?.total_value)} now={money(total)} />
           </View>
         ) : null}
       </View>
