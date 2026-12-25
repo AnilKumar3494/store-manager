@@ -213,7 +213,9 @@ export const styles = StyleSheet.create({
   changeList: { gap: rem(space.xs) },
   // one change request on the Approvals screen
   reviewCard: { gap: rem(space.sm) },
-  reviewHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: rem(space.sm) },
+  // the title takes the room left and wraps inside it, so the status badge stays at the top right
+  reviewHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: rem(space.sm) },
+  reviewTitle: { flex: 1, minWidth: 0 },
   dateRange: { flexDirection: 'row', gap: rem(space.sm), flexWrap: 'wrap' },
   inputMultiline: { minHeight: rem(size.multiline), textAlignVertical: 'top' },
   // form

@@ -48,7 +48,7 @@ function Request({ r }: { r: any }) {
   return (
     <Card style={styles.reviewCard}>
       <View style={styles.reviewHead}>
-        <View>
+        <View style={styles.reviewTitle}>
           <Txt bold>{kind?.label ?? r.entity} · {kind ? <GoTo href={kind.href(r.entity_id)}>{r.record_name ?? `#${r.entity_id}`}</GoTo> : `#${r.entity_id}`}</Txt>
           <Txt muted>Sent {dateTime(r.requested_at)}{r.decided_at ? ` · ${label.toLowerCase()} ${dateTime(r.decided_at)}` : ''}</Txt>
         </View>

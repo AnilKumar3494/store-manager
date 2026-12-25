@@ -29,10 +29,13 @@ export default function Login() {
           <Txt muted>Sign in to continue.</Txt>
           {notice && !error ? <Banner tone="warn">{notice}</Banner> : null}
           {error ? <Banner tone="bad">{error}</Banner> : null}
+          {/* in a formGrid row: a field's flex-basis is a width there, not a height */}
+          <View style={styles.formGrid}>
           <Input label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false}
             autoComplete="username" textContentType="username" returnKeyType="next" />
           <Input label="Password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"
             autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={go} />
+          </View>
           <Btn label="Sign In" onPress={go} loading={busy} />
           <Txt muted size={font.sm}>Forgot your password? Ask your admin to reset it.</Txt>
         </Card>

@@ -121,8 +121,10 @@ export default function Users() {
                 <Banner tone="warn">
                   <Txt bold color={colors.warn}>Reset {form.name || form.username}'s password?</Txt>
                   <Txt color={colors.warn}>Every device they are signed in on is signed out. Give them the new password.</Txt>
-                  <Input label="New Password" value={newPassword} onChangeText={setNewPassword} autoCapitalize="none" autoCorrect={false}
-                    error={bad?.field === 'password' ? bad.text : undefined} />
+                  <View style={styles.formGrid}>
+                    <Input label="New Password" value={newPassword} onChangeText={setNewPassword} autoCapitalize="none" autoCorrect={false}
+                      error={bad?.field === 'password' ? bad.text : undefined} />
+                  </View>
                   <View style={styles.screenActions}>
                     <Btn small kind="caution" label="Reset Password" loading={change.isPending}
                       onPress={() => (newPassword.trim() ? change.mutate({ password: newPassword }) : setBad({ field: 'password', text: 'Type the new password.' }))} />
