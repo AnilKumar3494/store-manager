@@ -50,7 +50,8 @@ function Request({ r }: { r: any }) {
       <View style={styles.reviewHead}>
         <View style={styles.reviewTitle}>
           <Txt bold>{kind?.label ?? r.entity} · {kind ? <GoTo href={kind.href(r.entity_id)}>{r.record_name ?? `#${r.entity_id}`}</GoTo> : `#${r.entity_id}`}</Txt>
-          <Txt muted>Sent {dateTime(r.requested_at)}{r.decided_at ? ` · ${label.toLowerCase()} ${dateTime(r.decided_at)}` : ''}</Txt>
+          <Txt muted>Sent {r.requested_by_name ? `by ${r.requested_by_name} · ` : ''}{dateTime(r.requested_at)}</Txt>
+          {r.decided_at ? <Txt muted>{label}{r.decided_by_name ? ` by ${r.decided_by_name}` : ''} · {dateTime(r.decided_at)}</Txt> : null}
         </View>
         <Badge label={label} tone={statusTone(r.status)} />
       </View>

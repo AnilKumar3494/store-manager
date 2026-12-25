@@ -6,10 +6,10 @@ import { useQuery } from '@tanstack/react-query';
 import { DEFAULT_GST_PCT, PACK_SIZES, SALES_CHANNELS, chargeFor, cleanNumber, fgKey, saleCompute, saleLine } from '@oilstore/shared';
 import { api } from './api';
 import { BadFieldContext, ChipField, FormFields, useMasters, type FieldDef } from './form';
-import { colors, styles } from './theme';
+import { colors, font, styles } from './theme';
 import { NewPayments, SalePayments, type PayRow } from './salePayments';
 import { BatchField, batchHint, firstBatch, planSale, stockBefore } from './fgLots';
-import { Btn, Collapsible, Input, Stat, Txt, fmt, money, stockLevel, withLink } from './ui';
+import { Badge, Btn, Collapsible, Input, Stat, Txt, fmt, money, stockLevel, titleCase, withLink } from './ui';
 
 const choice = (a: string[]) => a.map((x) => ({ value: x, label: x }));
 
@@ -396,10 +396,23 @@ const alike = (a: any, b: any) => {
   return String(a) === String(b);
 };
 
+/** One change: "Quantity   15 L → 10 L" (the old value muted and struck through, the new one bold). */
+function ChangeRow({ label, was, now }: { label: string; was?: string; now?: string }) {
+  return (
+    <View style={styles.changeRow}>
+      <Txt muted size={font.sm} style={styles.changeLabel}>{titleCase(label)}</Txt>
+      {was !== undefined ? <Txt muted style={styles.changeOld}>{was}</Txt> : null}
+      {was !== undefined && now !== undefined ? <Txt muted>→</Txt> : null}
+      {now !== undefined ? <Txt bold>{now}</Txt> : null}
+    </View>
+  );
+}
+
 /**
- * What a change sent for review would do to a sale, in lines of words: "Payment status: Partial → Paid",
- * "Item 1: AKK Cashew Powder 16 kg x ₹80 → AKK Cashew Powder 20 kg x ₹80", "Total: ₹1,450 → ₹1,800".
- * `snapshot` = the sale (with lines) when the change was asked for, `changes` = what would be saved.
+ * What a change sent for review would do to a sale. Only what changes is shown:
+ * sale fields as "Customer: Sai Stores → Ravi Traders"; each changed item in its own box, named, with a row per
+ * field that changes ("Quantity: 15 L → 10 L"); added and removed items with their details; the total with the
+ * difference. `snapshot` = the sale (with lines) when the change was asked for, `changes` = what would be saved.
  */
 export function ChangeSummary({ snapshot, changes }: { snapshot: any; changes: any }) {
   const { data: customers } = useMasters('customer', true);
@@ -407,47 +420,138 @@ export function ChangeSummary({ snapshot, changes }: { snapshot: any; changes: a
   const nameOf = (list: any[] | undefined, id: any) => (blank(id) ? '' : list?.find((m) => same(m.id, id))?.name ?? `#${id}`);
   const { data: stock } = useQuery({ queryKey: ['stock'], queryFn: () => api<any[]>('/stock'), staleTime: 60_000 });
   const batchName = (id: any) => {
+    if (blank(id)) return 'Not picked';
     const b = stock?.flatMap((i) => i.batches ?? []).find((x: any) => same(x.batch_id, id))
       ?? snapshot?.lines?.find((x: any) => same(x.batch_id, id));
-    return `from ${b?.batch_name ?? `batch #${id}`}`;
+    return b?.batch_name ?? `Batch #${id}`;
   };
   const shown = (k: string, v: any) => {
-    if (blank(v)) return 'empty';
+    if (blank(v)) return 'Empty';
     if (k === 'customer_id') return nameOf(customers, v);
     if (DATE_KEYS.includes(k)) return day(v);
     if (MONEY_KEYS.includes(k)) return money(v);
     return String(v);
   };
-  const out: string[] = [];
+  const head: { label: string; was: string; now: string }[] = [];
   for (const k of Object.keys(changes ?? {})) {
     if (k === 'lines' || k === 'override' || !(k in HEAD_LABELS)) continue;
-    if (!alike(snapshot?.[k], changes[k])) out.push(`${HEAD_LABELS[k]}: ${shown(k, snapshot?.[k])} → ${shown(k, changes[k])}`);
+    if (!alike(snapshot?.[k], changes[k])) head.push({ label: HEAD_LABELS[k], was: shown(k, snapshot?.[k]), now: shown(k, changes[k]) });
   }
-  const lineText = (l: any) => {
-    const unit = products?.find((p) => same(p.id, l.product_id))?.data?.unit ?? '';
-    const disc = !blank(l.discount_pct) ? `${fmt(l.discount_pct)}% off` : !blank(l.discount) ? `${money(l.discount)} off` : '';
-    return [nameOf(products, l.product_id) || 'No product', l.packaging_size,
-      `${blank(l.qty) ? '-' : fmt(l.qty, 3)}${unit ? ` ${unit}` : ''} x ${blank(l.rate) ? '-' : money(l.rate)}`,
-      disc, blank(l.gst_pct) ? '' : `GST ${fmt(l.gst_pct)}%`, blank(l.batch_id) ? '' : batchName(l.batch_id)].filter(Boolean).join(' · ');
-  };
-  const LINE = ['product_id', 'packaging_size', 'qty', 'rate', 'discount_pct', 'gst_pct', 'batch_id'];
+
+  // an item's parts, each as words
+  const unitOf = (l: any) => { const u = products?.find((p) => same(p.id, l.product_id))?.data?.unit ?? ''; return u === 'litre' ? 'L' : u; };
+  const qtyText = (l: any) => (blank(l.qty) ? 'Empty' : `${fmt(l.qty, 3)}${unitOf(l) ? ` ${unitOf(l)}` : ''}`);
+  const discText = (l: any) => (!blank(l.discount_pct) ? `${fmt(l.discount_pct)}%` : !blank(l.discount) ? money(l.discount) : 'None');
+  const PARTS: { key: string; label: string; text: (l: any) => string; same: (a: any, b: any) => boolean }[] = [
+    { key: 'product_id', label: 'Product', text: (l) => nameOf(products, l.product_id) || 'No product', same: (a, b) => alike(a.product_id, b.product_id) },
+    { key: 'packaging_size', label: 'Pack size', text: (l) => (blank(l.packaging_size) ? 'None' : l.packaging_size), same: (a, b) => alike(a.packaging_size, b.packaging_size) },
+    { key: 'qty', label: 'Quantity', text: qtyText, same: (a, b) => alike(a.qty, b.qty) },
+    { key: 'rate', label: 'Rate', text: (l) => (blank(l.rate) ? 'Empty' : money(l.rate)), same: (a, b) => alike(a.rate, b.rate) },
+    // a % discount is stored with its ₹ too: compare the ₹ only when no % is set
+    { key: 'discount', label: 'Discount', text: discText,
+      same: (a, b) => alike(a.discount_pct, b.discount_pct) && (!blank(a.discount_pct) || alike(a.discount, b.discount)) },
+    { key: 'gst_pct', label: 'GST', text: (l) => (blank(l.gst_pct) ? 'None' : `${fmt(l.gst_pct)}%`), same: (a, b) => alike(a.gst_pct, b.gst_pct) },
+    { key: 'batch_id', label: 'Batch', text: (l) => batchName(l.batch_id), same: (a, b) => alike(a.batch_id, b.batch_id) },
+  ];
+  /** "Coconut oil · 5 litres pack · 15 L x ₹476 · 5% off · GST 5%" for an added or removed item */
+  const describe = (l: any) => [nameOf(products, l.product_id) || 'No product', blank(l.packaging_size) ? '' : `${l.packaging_size} pack`,
+    `${qtyText(l)} x ${blank(l.rate) ? '-' : money(l.rate)}`, discText(l) === 'None' ? '' : `${discText(l)} off`,
+    blank(l.gst_pct) ? '' : `GST ${fmt(l.gst_pct)}%`].filter(Boolean).join(' · ');
+  const items: React.ReactNode[] = [];
   if (Array.isArray(changes?.lines)) {
     const was: any[] = snapshot?.lines ?? [];
     const now: any[] = changes.lines;
     for (let i = 0; i < Math.max(was.length, now.length); i++) {
       const a = was[i], b = now[i];
-      // a % discount is stored with its ₹ too: compare the ₹ only when no % is set
-      const same1 = a && b && LINE.every((k) => alike(a[k], b[k])) && (!blank(a.discount_pct) || alike(a.discount, b.discount));
-      if (same1) continue;
-      out.push(!a ? `Item ${i + 1} added: ${lineText(b)}` : !b ? `Item ${i + 1} removed: ${lineText(a)}` : `Item ${i + 1}: ${lineText(a)} → ${lineText(b)}`);
+      if (a && b) {
+        const diff = PARTS.filter((p) => !p.same(a, b));
+        if (!diff.length) continue;
+        const name = nameOf(products, b.product_id) || nameOf(products, a.product_id) || 'No product';
+        items.push(
+          <View key={i} style={styles.changeBox}>
+            <Txt bold>Item {i + 1} · {name}{!blank(b.packaging_size) ? <Txt muted> · {b.packaging_size} pack</Txt> : null}</Txt>
+            {diff.map((p) => <ChangeRow key={p.key} label={p.label} was={p.text(a)} now={p.text(b)} />)}
+          </View>,
+        );
+      } else {
+        const l = a ?? b;
+        items.push(
+          <View key={i} style={styles.changeBox}>
+            <View style={styles.changeRow}>
+              <Txt bold>Item {i + 1}</Txt>
+              <Badge label={a ? 'Removed' : 'Added'} tone={a ? 'bad' : 'ok'} />
+            </View>
+            <Txt muted={!!a} style={a ? styles.changeOld : undefined}>{describe(l)}</Txt>
+          </View>,
+        );
+      }
     }
   }
   const total = saleCompute(changes?.lines ?? snapshot?.lines ?? [], { ...snapshot, ...changes }).totals.total_value;
-  if (!alike(snapshot?.total_value, total)) out.push(`Total: ${money(snapshot?.total_value)} → ${money(total)}`);
-  if (changes?.override) out.push('Stock may go below zero (Save anyway was chosen)');
+  const totalChanged = !alike(snapshot?.total_value, total);
+  const delta = Number(total ?? 0) - Number(snapshot?.total_value ?? 0);
+  if (!head.length && !items.length && !totalChanged && !changes?.override) {
+    return <Txt muted>Nothing would change: this request is the same as the sale, so approving it does nothing.</Txt>;
+  }
+
+  // ---- what it means, in words ----
+  // stock: per product, how much more (or less) the sale would take; only when the items change
+  const stockWords: string[] = [];
+  if (Array.isArray(changes?.lines)) {
+    const sum = (ls: any[]) => { const m = new Map<string, number>(); for (const l of ls ?? []) if (!blank(l.product_id)) m.set(String(l.product_id), (m.get(String(l.product_id)) ?? 0) + (Number(cleanNumber(l.qty)) || 0)); return m; };
+    const was = sum(snapshot?.lines), now = sum(changes.lines);
+    for (const id of new Set([...was.keys(), ...now.keys()])) {
+      const d = (now.get(id) ?? 0) - (was.get(id) ?? 0);
+      if (Math.abs(d) < 1e-9) continue;
+      const unit = unitOf({ product_id: id });
+      const q = `${fmt(Math.abs(d), 3)}${unit ? ` ${unit}` : ''} of ${nameOf(products, id)}`;
+      stockWords.push(d < 0 ? `Puts ${q} back into stock` : `Takes ${q} more from stock`);
+    }
+  }
+  // money: what the customer has paid against the new total
+  const paid = Number(snapshot?.amount_paid ?? 0) || (snapshot?.payment_status === 'Paid' ? Number(snapshot?.total_value ?? 0) : 0);
+  let moneyWords = '';
+  if (totalChanged && paid > 0) {
+    const left = Number(total ?? 0) - paid;
+    moneyWords = left < -0.005 ? `The customer has paid ${money(paid)}: ${money(-left)} to give back`
+      : left > 0.005 ? `The customer has paid ${money(paid)}: ${money(left)} still to collect`
+      : `The customer has paid ${money(paid)}: exactly the new total`;
+  }
+  // one line saying the gist: the first few changes, then the bill
+  const gist: string[] = [];
+  if (Array.isArray(changes?.lines)) {
+    const was: any[] = snapshot?.lines ?? [], now: any[] = changes.lines;
+    for (let i = 0; i < Math.max(was.length, now.length) && gist.length < 2; i++) {
+      const a = was[i], b = now[i];
+      if (a && b) {
+        const diff = PARTS.filter((p) => !p.same(a, b));
+        if (!diff.length) continue;
+        const name = nameOf(products, b.product_id) || 'Item ' + (i + 1);
+        const p0 = diff[0];
+        gist.push(p0.key === 'product_id' ? `${p0.text(a)} → ${p0.text(b)}` : `${name} ${p0.key === 'qty' ? '' : p0.label.toLowerCase() + ' '}${p0.text(a)} → ${p0.text(b)}`.replace('  ', ' '));
+      } else gist.push(`${a ? 'Removes' : 'Adds'} ${nameOf(products, (a ?? b).product_id) || 'an item'}`);
+    }
+  }
+  if (!gist.length && head.length) gist.push(`${head[0].label} ${head[0].was} → ${head[0].now}`);
+  if (totalChanged) gist.push(delta < 0 ? `bill down ${money(-delta)}` : `bill up ${money(delta)}`);
+
   return (
     <View style={styles.changeList}>
-      {out.length ? out.map((t, i) => <Txt key={i}>• {t}</Txt>) : <Txt muted>No differences from the sale as it was.</Txt>}
+      {gist.length ? <Txt bold size={font.md}>{gist.join(' · ').replace(/^./, (c) => c.toUpperCase())}</Txt> : null}
+      {/* what it means for stock and for money, as plain sentences */}
+      {stockWords.map((w) => <Txt key={w} size={font.sm} color={colors.info}>• {w}</Txt>)}
+      {moneyWords ? <Txt size={font.sm} color={moneyWords.includes('give back') ? colors.warn : colors.muted}>• {moneyWords}</Txt> : null}
+      {head.length ? <View style={styles.changeBox}>{head.map((h) => <ChangeRow key={h.label} {...h} />)}</View> : null}
+      {items}
+      {totalChanged ? (
+        <View style={styles.changeRow}>
+          <Txt muted size={font.sm} style={styles.changeLabel}>Total</Txt>
+          <Txt muted style={styles.changeOld}>{money(snapshot?.total_value)}</Txt>
+          <Txt muted>→</Txt>
+          <Txt bold>{money(total)}</Txt>
+        </View>
+      ) : null}
+      {changes?.override ? <Txt color={colors.warn}>Stock may go below zero (Save anyway was chosen).</Txt> : null}
     </View>
   );
 }

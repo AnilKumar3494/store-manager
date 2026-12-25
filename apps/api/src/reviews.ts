@@ -27,7 +27,10 @@ export function reviewRoutes(app: FastifyInstance) {
     const entity = typeof q?.entity === 'string' && q.entity ? q.entity : null;
     const entityId = /^\d+$/.test(String(q?.entity_id ?? '')) ? Number(q.entity_id) : null;
     const rows = (await pool.query(
-      `SELECT r.*, ${NAME} AS record_name FROM change_requests r
+      `SELECT r.*, ${NAME} AS record_name,
+              (SELECT COALESCE(u.name, u.username) FROM users u WHERE u.id = r.requested_by) AS requested_by_name,
+              (SELECT COALESCE(u.name, u.username) FROM users u WHERE u.id = r.decided_by) AS decided_by_name
+         FROM change_requests r
         WHERE ($1::text IS NULL OR r.status = $1) AND ($2::text IS NULL OR r.entity = $2) AND ($3::int IS NULL OR r.entity_id = $3)
         ORDER BY r.id DESC LIMIT 500`, [status, entity, entityId])).rows;
     const counts: Record<string, number> = { all: 0, pending: 0, approved: 0, rejected: 0, replaced: 0 };

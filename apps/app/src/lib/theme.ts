@@ -67,6 +67,7 @@ export const size = {
   // tiles holding money (₹12,97,758.58) need more room than a quantity
   statWideMin: 11.5, metricWideBasis: 6.5,
   loginCard: 24, // the sign-in box
+  changeLabel: 6, // the label column of a change row ("Quantity")
 };
 /** Chart sizes (rem). chartMin: narrowest chart card, so two sit side by side only when both have room. */
 export const chart = {
@@ -209,8 +210,12 @@ export const styles = StyleSheet.create({
   stockPillDetail: { fontSize: rem(font.sm), fontWeight: '600' },
   // a product's name block in Master data: name, pills, "Made from"
   productName: { gap: rem(space.xs) },
-  // what a change sent for review would do, one line each (ChangeSummary)
-  changeList: { gap: rem(space.xs) },
+  // what a change sent for review would do (ChangeSummary): boxes per item, a "label: was → now" row per change
+  changeList: { gap: rem(space.sm) },
+  changeBox: { borderWidth: 1, borderColor: colors.border, borderRadius: rem(radius.md), padding: rem(space.md), gap: rem(space.xs), backgroundColor: colors.rowAlt },
+  changeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: rem(space.sm), rowGap: rem(space.xs) },
+  changeLabel: { minWidth: rem(size.changeLabel) },
+  changeOld: { textDecorationLine: 'line-through' },
   // one change request on the Approvals screen
   reviewCard: { gap: rem(space.sm) },
   // the title takes the room left and wraps inside it, so the status badge stays at the top right
